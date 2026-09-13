@@ -1,0 +1,266 @@
+cd /c/Users/amank/Downloads/
+ssh -i devops-demo.pem ubuntu@13.233.118.165
+
+
+## Docker Installation cmds
+https://docs.docker.com/engine/install/ubuntu/
+
+- remove writing sudo everytime
+ sudo usermod -aG docker ubuntu
+logout -> login
+
+check everything installed
+docker ps
+docker images
+
+
+## cloning repo
+ git clone https://github.com/iam-veeramalla/ultimate-devops-project-demo.git
+ docker compose up
+ df -h
+
+## modify the volumn of instance
+df -h
+lsblk
+sudo apt install cloud-guest-utils
+sudo growpart /dev/nvme0n1 1
+lsblk
+df -h
+sudo resize2fs /dev/nvme0n1p1
+df -h
+
+docker compose up -d
+
+
+http://65.0.75.123:8080/
+
+
+## Microservice containerize..
+example: Payment
+
+step 1- Dockerfile
+step 2- Docker Image     (build cmd)
+step 3- Docker Container (run cmd)
+
+
+- product catelog service - (GO)
+- Adservice - (Java)
+- Recommendation - (PYTHON)
+
+containerizaing Go language (product catelog)
+## ultimate -> porduct-catalog
+refer readme file : https://github.com/jh9amn/ultimate-devops-project-demo/blob/main/src/product-catalog/README.md
+- export PRODUCT_CATALOG_PORT=<any-unique-port>
+- sudo apt install golang-go
+- go build -o product-catalog .
+- ls -ltr
+- ./product-catalog
+
+## create dockerfile and binary
+/product-catalog has already docker file, remove and build by self
+- rm -rf Dockerfile
+- ls
+- git status
+- rm -rf product-catalog
+- vim Dockerfile
+	FROM golang:1.22-alpine AS builder
+	
+	WORKDIR /usr/src/app
+	
+	COPY . .
+	
+	RUN go mod download
+	
+	RUN go build -o product-catalog ./
+	
+	FROM alpine AS release
+
+	WORKDIR /usr/src/app
+	
+	COPY ./products ./products
+	COPY --from=builder /usr/src/app/product-catalog ./
+
+	ENV PRODUCT_CATALOG_PORT=8088
+	ENTRYPOINT ["./product-catalog"]
+
+- docker build -t jh9amn/product-catalog:v1 .
+- docker run jh9amn/product-catalog:v1
+- docker images | grep jh9amn
+- docker build -t jh9amn/product-catalog:v2 .
+- docker run jh9amn/product-catalog:v2
+
+
+# DAY 2:
+
+## Containerization of Java Program
+
+src/ad
+
+- java --version
+- sudo apt update
+- sudo apt install -y openjdk-21-jdk-headless
+- ./gradlew
+- chmod +x ./gradlew
+- ./gradlew installDist
+- ls -ltr
+- ls -ltr ./build/install/opentelemetry-demo-ad/bin/Ad
+- ls -ltr ./build/install/opentelemetry-demo-ad/bin
+- export AD_PORT=9099
+- export FEATURE_FLAG_GRPC_SERVICE_ADDR=featureflagservice:50053
+- ./build/install/opentelemetry-demo-ad/bin/Ad
+
+# DAY 3:
+
+- vim Dockerfile
+
+	FROM eclipse-temurin:21-jdk AS builder
+
+	WORKDIR /usr/src/app/
+	
+	COPY gradlew* settings.gradle* build.gradle .
+	COPY ./gradle ./gradle
+
+	RUN chmod +x ./gradlew
+	RUN ./gradlew
+	RUN ./gradlew downloadRepos
+
+	COPY . .
+	COPY ./pb ./proto
+	RUN chmod +x ./gradlew
+	RUN ./gradlew installDist -PprotoSourceDir=./proto
+
+	########################################
+
+	FROM eclipse-temurin:21-jre
+
+	WORKDIR /usr/src/app/
+
+	COPY --from=builder /usr/src/app/ ./
+
+	ENV AD_PORT=9099
+
+	ENTRYPOINT ["./build/install/opentelemetry-demo-ad/bin/Ad"]
+
+
+- docker build -t jh9amn/adservice:v1 .
+- docker run jh9amn/adsercvice:v1
+
+
+## Containerization of Python program.
+
+ - cd /ultimate-devops-project-demo/src/recommendation
+ - rm -rf Dockerfile
+ - vim Dockerfile
+
+	FROM python:3.12-slim-bookworm AS base
+
+	WORKDIR /usr/src/app
+
+	COPY requirements.txt ./
+	
+	RUN pip install --upgrade pip
+	RUN pip install -r requirements.txt
+
+	COPY . .
+	
+	ENTRYPOINT ["python", "recommendation_server.py"]
+
+ - docker build -t jh9amn/recommendationservice:v1 .
+ - docker run jh9amn/recommendationservice:v1
+
+## Locally build dockerfile
+ - docker init or  winpty docker init
+ - select version and etc
+ - docker build .
+
+## containerized Rust shipping locally
+
+## Push image to dockerhub
+ 
+ - login to dockerhub
+ - ubuntu@ip-172-31-3-25:~$ docker login docker.io
+ - docker images | grep jh9amn
+ - docker push jh9amn/product-catalog:v2  or docker push docker.io/jh9amn/product-catalog:v2
+ - docker push docker.io/jh9amn/adservice:v1
+ - docker push docker.io/jh9amn/recommendationservice:v1
+
+## AWS CLI configuration..
+ - ~ Jh9amn /e/eks  ⬢ ➜ ls ~/.aws/
+
+** statefile
+** statelocking / dynomodb
+
+## Resource Creating through terraform
+
+/backend/main.tf
+
+# Configure the AWS Provider
+
+provider "aws" {
+  region = "us-west-2"
+}
+
+resource "aws_s3_bucket" "example" {
+  bucket = "demo-jh9amn-terraform-eks-state-s3-bucket"
+
+  lifecycle{
+    prevent_destroy = false
+  }
+}
+
+resource "aws_dynamodb_table" "basic-dynamodb-table" {
+  name           = "terraform-eks-state-locks"
+  billing_mode   = "PAY_PER_REQUEST"
+  hash_key       = "LockID"
+
+  attribute {
+    name = "LockID"
+    type = "S"
+  }
+}
+
+terraform init
+terraform apply
+
+
+
+
+
+
+DAY 4:
+
+# VPC and EKS cluster
+
+## VPC module
+ - vpc
+ - private subnet -> IGW
+ - public subnet  -> NAT
+ - NAT gateway
+ - route table
+ 
+
+
+## Terraform module file
+	
+Data plane
+worker node
+master node
+
+## EKS Module
+IAM role cluster ---
+policy	       |-- Master
+eks cluster      ---
+IAM role Node    ---
+policy	       |-- Worker
+node group       ---
+
+
+ - cd /e/eks
+ - ls -ltr
+ refer this: https://github.com/jh9amn/eks
+ - terraform init
+ - terraform init -reconfigure
+ - terraform plan
+ - terraform apply
+ - terraform destroy
+ 
