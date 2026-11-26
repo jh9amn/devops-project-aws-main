@@ -1,5 +1,5 @@
 cd /c/Users/amank/Downloads/
-ssh -i devops-demo.pem ubuntu@13.233.118.165
+ssh -i devops-demo.pem ubuntu@15.252.146.101
 
 
 ## Docker Installation cmds
@@ -33,14 +33,21 @@ sudo apt update && sudo apt install terraform
 - terraform --version
 
 
-## cloning repo
+## Run project locally
+- docker compose -h	
+### cloning repo
  git clone https://github.com/iam-veeramalla/ultimate-devops-project-demo.git
+ cd ultimate-devops-project-demo/
+ ls -ltr
  docker compose up
+- no space left on device - error
  df -h
 
 ## modify the volumn of instance
+Note: update the instanace volume size from 8GB -> 30GB
 df -h
 lsblk
+- we have 30GB but in use of nvme0n1p1
 sudo apt install cloud-guest-utils
 sudo growpart /dev/nvme0n1 1
 lsblk
@@ -50,7 +57,7 @@ df -h
 
 docker compose up -d
 
-
+## Security Groups blocking to access 
 http://65.0.75.123:8080/
 
 
@@ -282,4 +289,295 @@ node group       ---
  - terraform plan
  - terraform apply
  - terraform destroy
+
+
+
+Day 5:
+# Deployment project to Kubernetes..
+
+Install Kubectl to your VM
+   - https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
+kubectl version --client
+kubectl version
+   - client version and server version
+kubectl config view
+kubectl config current-context
+kubectl config use-context cluster-name
+
+## install AWS CLI
+
+sudo apt install unzip -y
+   - https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+unzip awscliv2.zip
+sudo ./aws/install
+vim ~/.aws/credentials
+aws configure
+aws eks update-kubeconfig --region us-west-2 --name my-eks-cluster
+kubectl config view
+kubectl config current-context
+kubectl get nodes		// connected to eks cluster
+
+## Service Account
+user account  |  service account (pod)
+ - A pod have microservice that required service account.
+ - service account assign with a role through cluster role binding.
+kubectl get sa
+kubectl config get-contexts
+kubectl get sa -h
+
+## Kubernetes deployment
+ - docker container are ephermal in nature so the IP getting changed, where Kubernetes used lower env, higher env, and staging env
+
+why kebernetes become famous
+ -   scaling & healing | service discovery
+
+## scaling & healing (deployement)
+ - container -> down -> healing
+ - peak time -> HA (replica set) -> load balancing
+
+## Kubernetes services
+ service discovery
+  - [Frontend]  -> service -> [backend]
+		[lebel,selector]
+  - if the backend goes down and again after restarting may be its IP got changed. so that labels and selector proxy helped frontend to establish communication with backend again
  
+  - User -> service -> frontend
+
+EKS:
+Service Account
+deployment
+services
+
+https://github.com/jh9amn/ultimate-devops-project-demo
+
+apiversion: apps/v1
+kind: Deployment
+metadata:
+ name:
+ labels:
+
+spec:
+ replicas:
+ template:
+ metadata:
+  lables:
+   app.kubernetes.io/name:ad
+   app.kubernetes.io/    :teamname
+ spec:
+  service account
+  containers:
+   name: adservice
+   image:
+   ports:
+   env:
+   volumn:
+
+
+
+## deployment
+
+apiversion: v1
+kind: service
+metadata:
+ name:
+ labels:
+
+ spec:
+  type: clusterIP/NodePort/ LB
+  ports:
+   -port: 8080		(FQDN: port)
+    targetPort: 8080
+ 
+  selector:
+
+
+
+## Deploying on EKS cluster
+back ec2 instance
+kubectl config current-context
+kubectl get all
+kubectl get all -n demo
+cd ultimate-devops-project-demo/
+cd Kubernetes/
+ls -ltra
+kubectl apply -f serviceaccount.yaml
+kubectl get sa
+kubectl apply -f ad/
+created mega yaml file
+kubectl apply -f complete-deploy.yaml
+kubectl get pods
+kubectl get svc
+kubectl get all
+ - How one service is connected to other
+	in env of shipping pod, I have the service name of the quote service and that service name with the concept of service discovery in Kubernetes, it connect shipping to quote service. typically it happen to env variables and config map.
+  - in our case, we are using env variables..
+## frontend proxy
+kubectl get svc | grep frontendproxy
+## how to change service type
+## Service Type
+-> Cluster IP (access within the cluster only)
+-> Node port  (only inside the VPC, can access the cluster node)
+-> Load Balancer (external access)
+	API Server ->> CCM ->> AWS ->> LB ->> SVC (can access by external world)
+
+
+DAY 6:
+## Accessing the project using Kubernetes LB service type
+ cd /c/Users/amank/Downloads/
+ ssh -i devops-demo.pem ubuntu@15.252.146.101
+ cd /ultimate-devops-project-demo/kubernetes
+kubectl get svc | grep frontendproxy
+kubectl edit svc opentelemetry-demo-frontendproxy
+  - change the type: LoadBalance
+  spec:
+    type: LoadBalancer
+ - it will take atleast 5mins
+kubectl get svc opentelemetry-demo-frontendproxy
+ - Access application deployed on k8s
+ - a77f1__________.elb.amazonaws.com/8080
+
+
+Disadvantage of LB service type and advantage
+
+
+DAY 7:
+## Ingress And Ingress Controller
+
+nslookup amazon.com -> not access by IP address
+nslookup LB-service-our-dns -> accessable by IP address (RED FLAG)
+
+
+peple talk to LB and from LB to frontend
+
+
+apiversion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+ name:
+ labels:
+spec:
+ rules:
+  -host: amazon.com
+  http:
+   paths:
+    -path:/
+   backend:
+    service:
+
+	    healing/scaling      service discovery  customize incoming traffic
+{PODS}   <- {DEPLOYMENT}        <- {SERVICE}         <- Ingress Resource
+
+NOTE: For frontend proxy we just create the ingress resource
+
+
+{INGRESS}  -> {INGRESS CONTROLLER} -> {LB}
+
+How can I deploy ingress controller
+ - ALB controller, inginix
+
+
+## Deploy the ALB ingress controller
+connect to EC2
+eksctl version
+kubectl config current-context
+refer - https://github.com/jh9amn/ultimate-devops-project-aws/blob/main/14-kubernetes-ingress-controller.md
+
+TOPICS:
+OIDC Connector
+OIDC provider
+IAM role policy
+ELB
+ALB
+EKS
+Service Account
+
+Q) How can a pod within the EKS cluster perform an activity with respect to a resource outside the EKS cluster ?
+Ans) Every pod has a service account so what we will do, we will create a IAM role and assign policy with required to the IAM role and as the next step we will connect to service account with IAM role using IAM OIDC provider.
+
+export cluster_name=my-eks-cluster
+oidc_id=$(aws eks describe-cluster --name $cluster_name --query "cluster.identity.oidc.issuer" --output text | cut -d '/' -f 5)
+echo $oidc_id
+eksctl utils associate-iam-oidc-provider --cluster $cluster_name --approve
+curl -O https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v2.11.0/docs/install/iam_policy.json
+ls
+cat iam_policy.json
+
+
+## Create Policy on AWS
+aws iam create-policy \
+--policy-name AWSLoadBalancerControllerIAMPolicy \
+--policy-document file://iam_policy.json
+
+
+
+eksctl create iamserviceaccount \
+--cluster=<your-cluster-name> \
+--namespace=kube-system \
+--name=aws-load-balancer-controller \
+--role-name AmazonEKSLoadBalancerControllerRole \
+--attach-policy-arn=arn:aws:iam::<your-aws-account-id>:policy/AWSLoadBalancerControllerIAMPolicy \
+--approve
+
+
+helm repo add eks https://aws.github.io/eks-charts
+helm repo update eks
+
+## install ALB
+helm install aws-load-balancer-controller eks/aws-load-balancer-controller \
+  -n kube-system \
+  --set clusterName=<your-cluster-name> \
+  --set serviceAccount.create=false \
+  --set serviceAccount.name=aws-load-balancer-controller \
+  --set region=<region> \
+  --set vpcId=<your-vpc-id>
+
+kubectl get pods -n kube-system
+kubectl logs aws-load-balancer-conrtoller------ -n kube-system
+no error means ALB controller installation is successful !!
+
+Day 8:
+login to ec2 instance
+kubectl edit svc opentelemetry-demo-frontendproxy
+change service type from load balance to Nodeport
+   - type: NodePort
+
+## Creating Ingress Resource
+cd ultimate-devops-projects-demo/Kubernetes/
+cd frontendendproxy/
+ls
+vim ingress.yaml
+
+apiVersion: networking.k8s,io/v1
+kind: Ingress
+metadata:
+ name: frontend-proxy
+ annotations:
+  alb.ingress.kubernetes.io/scheme: internet-facing
+  alb.ingress.kubernetes.io/target-type: ip
+
+spec:
+ ingressClassName: alb
+ rules:
+  - host: example.com
+    http:
+     paths:
+      - path: "/"
+         pathType: Prefix
+         backend:
+          service:
+           name: opentelemetry-demo-frontendproxy
+           port:
+            number: 8080
+
+kubectl apply -f ingress.yaml
+kubectl get ing
+## If you donot get ingress Address, you should do troubleshoot
+kubectl get pods -n kube-system
+kubectl logs aws-load-balancer-controller-86----   -n kube-system
+nslookup k8s-default-frontend-68e--------
+
+sudo vim /etc/hosts
+write your own dns record
+    ip-address example.com
+   
