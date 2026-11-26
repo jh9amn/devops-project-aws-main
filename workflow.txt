@@ -6,7 +6,9 @@ sudo apt update
 https://docs.docker.com/engine/install/ubuntu/
 
 - remove writing sudo everytime
- sudo usermod -aG docker ubuntu
+sudo usermod -aG docker ubuntu
+newgrp docker
+
 logout -> login
 
 check everything installed
