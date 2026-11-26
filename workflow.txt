@@ -1,6 +1,6 @@
 cd /c/Users/amank/Downloads/
 ssh -i devops-demo.pem ubuntu@15.252.146.101
-
+sudo apt update
 
 ## Docker Installation cmds
 https://docs.docker.com/engine/install/ubuntu/
