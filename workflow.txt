@@ -13,6 +13,25 @@ check everything installed
 docker ps
 docker images
 
+## install Kubectl
+> https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
+- curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+- ls
+- validate download:    curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl.sha256"
+- echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+- install Kubectl: sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+- kubectl version --client
+
+
+## install Terraform
+> https://developer.hashicorp.com/terraform/install#linux
+- wget -O - https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(grep -oP '(?<=UBUNTU_CODENAME=).*' /etc/os-release || lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+sudo apt update && sudo apt install terraform
+
+- terraform help
+- terraform --version
+
 
 ## cloning repo
  git clone https://github.com/iam-veeramalla/ultimate-devops-project-demo.git
