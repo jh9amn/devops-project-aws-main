@@ -249,25 +249,37 @@ vim Dockerfile
 Dockerfile:
 
 ```dockerfile
+# Stage 1: Build the Go application
 FROM golang:1.22-alpine AS builder
 
+# Set the working directory inside the container
 WORKDIR /usr/src/app
 
+# Copy all project files into the container
 COPY . .
 
+# Download Go dependencies
 RUN go mod download
 
+# Compile the Go application
 RUN go build -o product-catalog ./
 
+# Stage 2: Create the final runtime image
 FROM alpine AS release
 
+# Set the working directory
 WORKDIR /usr/src/app
 
+# Copy product data into the final image
 COPY ./products ./products
+
+# Copy the compiled executable from the builder stage
 COPY --from=builder /usr/src/app/product-catalog ./
 
+# Set the application port
 ENV PRODUCT_CATALOG_PORT=8088
 
+# Start the application when the container runs
 ENTRYPOINT ["./product-catalog"]
 ```
 
