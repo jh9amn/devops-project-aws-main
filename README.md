@@ -1,81 +1,37 @@
-# DevOps Hands-on Project
+# DevOps Project Notes
 
-Practical DevOps hands-on covering AWS, Docker, Terraform, networking, and EKS.
+A step-by-step record of the commands, configuration files, and concepts used while deploying the microservices project on AWS EKS.
 
-## Table of Contents
+## Contents
 
-* [Day 1 — AWS EC2, Docker and Go Containerization](#day-1--aws-ec2-docker-and-go-containerization)
-
-  * [Connect to AWS EC2](#1-connect-to-aws-ec2)
-  * [Install Docker](#2-install-docker)
-  * [Clone Project](#3-clone-the-project)
-  * [Docker Compose](#4-docker-compose)
-  * [Increase EC2 Volume](#6-increase-ec2-disk-volume)
-  * [Microservice Containerization](#8-microservice-containerization)
-  * [Product Catalog — Go](#9-product-catalog--go)
-  * [Create Dockerfile](#10-create-dockerfile-for-go)
-  * [Build and Run Docker Image](#11-build-and-run-go-image)
-
-* [Day 2 — Java Application Containerization](#day-2--java-application-containerization)
-
-  * [Java Installation](#2-install-java-21)
-  * [Gradle](#4-gradle-wrapper)
-  * [Build Java Application](#5-build-java-application)
-  * [Configure Ad Service](#6-configure-ad-service)
-
-* [Day 3 — Java and Python Containerization](#day-3--java-and-python-containerization)
-
-  * [Containerize Java Ad Service](#part-1--containerize-java-ad-service)
-  * [Containerize Python Recommendation Service](#part-2--python-recommendation-service)
-  * [Docker Init](#part-3--docker-init)
-  * [Rust Shipping Service](#part-4--docker-init)
-  * [Push Images to Docker Hub](#part-5--push-docker-images-to-docker-hub)
-  * [AWS CLI](#part-6--aws-cli-configuration)
-  * [Terraform State and Locking](#part-7--terraform-state-and-state-locking)
-  * [Terraform Backend](#day-3--terraform-backend)
-
-* [Day 4 — VPC and EKS](#day-4--vpc-and-eks)
-
-  * [VPC](#1-vpc)
-  * [Public Subnet](#2-public-subnet)
-  * [Private Subnet](#3-private-subnet)
-  * [Internet Gateway](#4-internet-gateway)
-  * [NAT Gateway](#5-nat-gateway)
-  * [Route Table](#6-route-table)
-  * [EKS Architecture](#7-eks-architecture)
-  * [Control Plane](#8-control-plane)
-  * [Data Plane](#9-data-plane)
-  * [Worker Node](#10-worker-node)
-  * [IAM Architecture](#11-eks-iam-architecture)
-  * [Terraform Modules](#12-terraform-modules)
-  * [Terraform Commands](#13-terraform-commands)
-  * [Overall Architecture](#day-4-overall-architecture)
-
-* [Day 1 to Day 4 Learning Flow](#day-1-to-day-4-learning-flow)
-
-* [Key Concepts](#key-concepts-learned)
+1. [Day 1 – VM Setup, Tools, Docker Compose, and Product Catalog](#day-1--vm-setup-tools-docker-compose-and-product-catalog)
+2. [Day 2 – Java Ad Service](#day-2--java-ad-service)
+3. [Day 3 – Java and Python Docker Images](#day-3--java-and-python-docker-images)
+4. [Docker Hub and Terraform State Backend](#docker-hub-and-terraform-state-backend)
+5. [Day 4 – VPC and EKS Infrastructure](#day-4--vpc-and-eks-infrastructure)
+6. [Day 5 – Connect to EKS and Deploy the Application](#day-5--connect-to-eks-and-deploy-the-application)
+7. [Day 6 – Expose the Application with a LoadBalancer](#day-6--expose-the-application-with-a-loadbalancer)
+8. [Day 7 – Ingress and AWS Load Balancer Controller](#day-7--ingress-and-aws-load-balancer-controller)
+9. [Day 8 – Create and Test an Ingress Resource](#day-8--create-and-test-an-ingress-resource)
 
 ---
 
-# Day 1 — AWS EC2, Docker and Go Containerization
+# Day 1 – VM Setup, Tools, Docker Compose, and Product Catalog
 
-## 1. Connect to AWS EC2
+## 1. Connect to the EC2 instance
+
+Open Git Bash or a terminal and move to the folder containing the EC2 key file.
 
 ```bash
 cd /c/Users/amank/Downloads/
-
-ssh -i devops-demo.pem ubuntu@13.233.118.165
+ssh -i devops-demo.pem ubuntu@15.252.146.101
 ```
 
-### What is SSH?
+Update the Ubuntu package list:
 
-SSH stands for Secure Shell. It is used to securely connect to and control a remote Linux server.
-
-### Why?
-
-The application is running on an AWS EC2 instance, so SSH is used to access the server from the local machine.
-
----
+```bash
+sudo apt update
+```
 
 ## 2. Install Docker
 
@@ -83,223 +39,214 @@ Docker installation guide:
 
 https://docs.docker.com/engine/install/ubuntu/
 
+After installing Docker, add the `ubuntu` user to the Docker group. This allows Docker commands to run without writing `sudo` every time.
+
 ```bash
 sudo usermod -aG docker ubuntu
+newgrp docker
 ```
 
-Log out and log in again.
+Log out and log in again if required.
 
-Verify:
+Verify the installation:
 
 ```bash
 docker ps
 docker images
 ```
 
-### Why?
+## 3. Install kubectl
 
-Adding the `ubuntu` user to the Docker group allows Docker commands to be executed without writing `sudo` every time.
+Installation guide:
 
----
+https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
 
-## 3. Clone the Project
+Download the latest stable kubectl binary:
+
+```bash
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+```
+
+Check that the file was downloaded:
+
+```bash
+ls
+```
+
+Download and verify the checksum:
+
+```bash
+curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl.sha256"
+
+echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+```
+
+Install kubectl and verify it:
+
+```bash
+sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+kubectl version --client
+```
+
+## 4. Install Terraform
+
+Installation guide:
+
+https://developer.hashicorp.com/terraform/install#linux
+
+Add the HashiCorp GPG key and repository:
+
+```bash
+wget -O - https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
+
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(grep -oP '(?<=UBUNTU_CODENAME=).*' /etc/os-release || lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
+```
+
+Install and verify Terraform:
+
+```bash
+sudo apt update
+sudo apt install terraform
+
+terraform help
+terraform --version
+```
+
+## 5. Run the project locally using Docker Compose
+
+Check Docker Compose help:
+
+```bash
+docker compose -h
+```
+
+Clone the project repository and enter the project directory:
 
 ```bash
 git clone https://github.com/iam-veeramalla/ultimate-devops-project-demo.git
+cd ultimate-devops-project-demo/
+ls -ltr
 ```
 
-### Why?
-
-The application source code is stored in GitHub and needs to be available on the EC2 instance.
-
----
-
-## 4. Docker Compose
+Start the project:
 
 ```bash
 docker compose up
 ```
 
-### What?
+### Troubleshooting: No space left on device
 
-Docker Compose is used to run multiple containers as one application.
-
-### Why?
-
-The project contains multiple microservices that need to communicate with each other.
-
----
-
-## 5. Check Disk Space
+Check the available disk space:
 
 ```bash
 df -h
 ```
 
-`df -h` displays filesystem disk usage in a human-readable format.
+The EC2 instance volume was increased from 8 GB to 30 GB. Increasing the volume in AWS does not automatically expand the partition and filesystem inside Ubuntu.
 
----
-
-## 6. Increase EC2 Disk Volume
-
-Check:
+Check the disk and partition information:
 
 ```bash
 df -h
 lsblk
 ```
 
-Install:
+Install the utility used to grow the partition:
 
 ```bash
 sudo apt install cloud-guest-utils
 ```
 
-Expand partition:
+Expand partition 1 on the NVMe disk:
 
 ```bash
 sudo growpart /dev/nvme0n1 1
-```
-
-Verify:
-
-```bash
 lsblk
 df -h
 ```
 
-Resize filesystem:
+Expand the filesystem:
 
 ```bash
 sudo resize2fs /dev/nvme0n1p1
-```
-
-Verify:
-
-```bash
 df -h
 ```
 
-Start Compose in background:
+Start Docker Compose in detached mode:
 
 ```bash
 docker compose up -d
 ```
 
-### Why are multiple steps required?
+### Security group note
 
-Increasing an AWS EBS volume does not automatically expand the partition and filesystem.
+If the application cannot be accessed using the EC2 public IP and port, check the EC2 security group inbound rules.
 
-```text
-EBS Volume
-    |
-    v
-Partition
-    |
-    v
-Filesystem
-```
+Application URL recorded in the notes:
 
-Therefore:
-
-```text
-AWS Volume
-    |
-    v
-growpart
-    |
-    v
-Partition
-    |
-    v
-resize2fs
-    |
-    v
-Filesystem
-```
-
----
-
-## 7. Application
-
-```text
 http://65.0.75.123:8080/
-```
 
 ---
 
-## 8. Microservice Containerization
+## 6. Microservice containerization overview
 
-Basic process:
+The basic steps for containerizing a microservice are:
 
-```text
-Source Code
-    |
-    v
-Dockerfile
-    |
-    v
-docker build
-    |
-    v
-Docker Image
-    |
-    v
-docker run
-    |
-    v
-Docker Container
-```
+1. Create a `Dockerfile`.
+2. Build a Docker image from the Dockerfile.
+3. Run a container using the image.
 
----
+Services recorded in the project:
 
-## 9. Product Catalog — Go
+| Microservice | Programming language |
+|---|---|
+| Product Catalog | Go |
+| Ad Service | Java |
+| Recommendation Service | Python |
 
-The Product Catalog service is written in Go.
+# Product Catalog – Go
 
-Reference:
+## 7. Prepare the Product Catalog application
+
+Project directory: `src/product-catalog`
+
+Project README:
 
 https://github.com/jh9amn/ultimate-devops-project-demo/blob/main/src/product-catalog/README.md
 
+Set a unique port for the Product Catalog service:
+
 ```bash
-cd src/product-catalog
+export PRODUCT_CATALOG_PORT=<any-unique-port>
+```
 
-export PRODUCT_CATALOG_PORT=<unique-port>
+Install Go:
 
+```bash
 sudo apt install golang-go
+```
 
+Build and run the application locally:
+
+```bash
 go build -o product-catalog .
-
 ls -ltr
-
 ./product-catalog
 ```
 
-### What is `go build`?
+## 8. Create a Dockerfile for Product Catalog
 
-It compiles the Go source code into an executable binary.
-
----
-
-## 10. Create Dockerfile for Go
-
-Remove existing Dockerfile:
+The project already contains a Dockerfile. The notes record removing it and creating a new one.
 
 ```bash
 rm -rf Dockerfile
-```
-
-Remove generated binary:
-
-```bash
+ls
+git status
 rm -rf product-catalog
-```
-
-Create Dockerfile:
-
-```bash
 vim Dockerfile
 ```
+
+Dockerfile:
 
 ```dockerfile
 FROM golang:1.22-alpine AS builder
@@ -324,182 +271,88 @@ ENV PRODUCT_CATALOG_PORT=8088
 ENTRYPOINT ["./product-catalog"]
 ```
 
-### Why use two stages?
-
-This is a multi-stage Docker build.
-
-The first stage contains the Go compiler and builds the application.
-
-The second stage contains only what is required to run the application.
-
-```text
-Builder
-golang:1.22-alpine
-      |
-      | Build
-      v
-Binary
-      |
-      v
-Runtime
-alpine
-```
-
-This helps reduce the final image size.
-
----
-
-## 11. Build and Run Go Image
+Build and run the Docker image:
 
 ```bash
 docker build -t jh9amn/product-catalog:v1 .
-```
-
-Run:
-
-```bash
 docker run jh9amn/product-catalog:v1
-```
 
-Check:
-
-```bash
 docker images | grep jh9amn
-```
 
-Build another version:
-
-```bash
 docker build -t jh9amn/product-catalog:v2 .
 docker run jh9amn/product-catalog:v2
 ```
 
-### Why use tags?
-
-Tags allow different versions of the same Docker image to be maintained.
-
-```text
-product-catalog:v1
-product-catalog:v2
-product-catalog:v3
-```
-
 ---
 
-# Day 2 — Java Application Containerization
+# Day 2 – Java Ad Service
 
-## 1. Navigate to Ad Service
+## 1. Move to the Ad Service directory
 
-```bash
-cd src/ad
-```
+Project directory: `src/ad`
 
-The Ad Service is written in Java.
-
----
-
-## 2. Check Java
+Check the Java version:
 
 ```bash
 java --version
 ```
 
----
-
-## 3. Install Java 21
+Update packages and install Java 21:
 
 ```bash
 sudo apt update
 sudo apt install -y openjdk-21-jdk-headless
 ```
 
-### What is OpenJDK?
+## 2. Build and run the Java application
 
-OpenJDK is an open-source implementation of Java.
-
----
-
-## 4. Gradle Wrapper
-
-```bash
-./gradlew
-```
-
-If permission is denied:
+Make the Gradle wrapper executable:
 
 ```bash
 chmod +x ./gradlew
 ```
 
-Then:
+Run the Gradle commands:
 
 ```bash
 ./gradlew
-```
-
-### What is Gradle?
-
-Gradle is a build automation tool used to build Java applications.
-
-### What is `gradlew`?
-
-`gradlew` is the Gradle Wrapper. It allows the project to use its configured Gradle version.
-
----
-
-## 5. Build Java Application
-
-```bash
 ./gradlew installDist
 ```
 
-Check:
+Inspect the generated installation files:
 
 ```bash
 ls -ltr
-
 ls -ltr ./build/install/opentelemetry-demo-ad/bin/Ad
-
 ls -ltr ./build/install/opentelemetry-demo-ad/bin
 ```
 
-### What does `installDist` do?
-
-It builds the application and creates a runnable application distribution.
-
----
-
-## 6. Configure Ad Service
+Set the Ad Service port and Feature Flag Service address:
 
 ```bash
 export AD_PORT=9099
-```
-
-```bash
 export FEATURE_FLAG_GRPC_SERVICE_ADDR=featureflagservice:50053
 ```
 
-Run:
+Run the application:
 
 ```bash
 ./build/install/opentelemetry-demo-ad/bin/Ad
 ```
 
-### Why environment variables?
-
-They allow application configuration to be changed without modifying the source code.
-
 ---
 
-# Day 3 — Java and Python Containerization
+# Day 3 – Java and Python Docker Images
 
-## Part 1 — Containerize Java Ad Service
+## 1. Containerize the Java Ad Service
 
-Create Dockerfile:
+Move to the Ad Service directory and create a Dockerfile:
 
 ```bash
 vim Dockerfile
 ```
+
+Dockerfile:
 
 ```dockerfile
 FROM eclipse-temurin:21-jdk AS builder
@@ -519,6 +372,7 @@ COPY ./pb ./proto
 RUN chmod +x ./gradlew
 RUN ./gradlew installDist -PprotoSourceDir=./proto
 
+########################################
 
 FROM eclipse-temurin:21-jre
 
@@ -531,47 +385,29 @@ ENV AD_PORT=9099
 ENTRYPOINT ["./build/install/opentelemetry-demo-ad/bin/Ad"]
 ```
 
-### Why JDK in builder and JRE in runtime?
-
-JDK contains development tools required to build the application.
-
-JRE is sufficient to run the Java application.
-
-Therefore, the final image can avoid unnecessary build tools.
-
-Build:
+Build and run the image:
 
 ```bash
 docker build -t jh9amn/adservice:v1 .
-```
-
-Run:
-
-```bash
 docker run jh9amn/adservice:v1
 ```
 
----
+## 2. Containerize the Python Recommendation Service
 
-# Part 2 — Containerize Python Recommendation Service
-
-Navigate:
+Move to the Recommendation Service directory:
 
 ```bash
 cd /ultimate-devops-project-demo/src/recommendation
 ```
 
-Remove existing Dockerfile:
+Remove the existing Dockerfile and create a new one:
 
 ```bash
 rm -rf Dockerfile
-```
-
-Create:
-
-```bash
 vim Dockerfile
 ```
+
+Dockerfile:
 
 ```dockerfile
 FROM python:3.12-slim-bookworm AS base
@@ -588,186 +424,89 @@ COPY . .
 ENTRYPOINT ["python", "recommendation_server.py"]
 ```
 
-Build:
+Build and run the image:
 
 ```bash
 docker build -t jh9amn/recommendationservice:v1 .
-```
-
-Run:
-
-```bash
 docker run jh9amn/recommendationservice:v1
 ```
 
-### Why copy `requirements.txt` first?
+## 3. Generate a Dockerfile locally
 
-Docker uses layers. Dependencies can be cached and reused when only application source code changes.
-
----
-
-# Part 3 — Docker Init
-
-For local projects:
+Docker can help generate starter files for a project:
 
 ```bash
 docker init
 ```
 
-On Git Bash/Windows:
+On Git Bash for Windows, the notes also record:
 
 ```bash
 winpty docker init
 ```
 
-Build:
+Select the required options and build the image:
 
 ```bash
 docker build .
 ```
 
-### What is `docker init`?
+## 4. Rust shipping service
 
-It generates Docker configuration files that provide a starting point for containerizing an application.
-
----
-
-# Part 4 — Rust Shipping Service
-
-The Shipping Service was containerized locally using the same general process:
-
-```text
-Rust Source Code
-       |
-       v
-Dockerfile
-       |
-       v
-docker build
-       |
-       v
-Docker Image
-       |
-       v
-Docker Container
-```
+The notes also record local containerization of the Rust Shipping service.
 
 ---
 
-# Part 5 — Push Docker Images to Docker Hub
+# Docker Hub and Terraform State Backend
 
-Login:
+## 1. Push Docker images to Docker Hub
+
+Log in to Docker Hub from the EC2 instance:
 
 ```bash
 docker login docker.io
 ```
 
-Check images:
+List the project images:
 
 ```bash
 docker images | grep jh9amn
 ```
 
-Push Product Catalog:
+Push the images:
 
 ```bash
 docker push jh9amn/product-catalog:v2
 ```
 
-or:
+Alternatively, use the complete Docker Hub image name:
 
 ```bash
 docker push docker.io/jh9amn/product-catalog:v2
-```
-
-Push Ad Service:
-
-```bash
 docker push docker.io/jh9amn/adservice:v1
-```
-
-Push Recommendation Service:
-
-```bash
 docker push docker.io/jh9amn/recommendationservice:v1
 ```
 
-### What is Docker Hub?
+## 2. AWS CLI configuration note
 
-Docker Hub is a container image registry.
-
-```text
-Docker Build
-     |
-     v
-Docker Image
-     |
-     | docker push
-     v
-Docker Hub
-     |
-     | docker pull
-     v
-Another Machine
-```
-
----
-
-# Part 6 — AWS CLI Configuration
-
-Check AWS configuration:
+The original notes record checking the AWS configuration directory:
 
 ```bash
 ls ~/.aws/
 ```
 
-### Why AWS CLI?
+## 3. Terraform remote state backend resources
 
-AWS CLI allows AWS resources to be managed from the command line.
+The backend configuration uses:
 
----
+- An S3 bucket to store the Terraform state file.
+- A DynamoDB table for state locking.
 
-# Part 7 — Terraform State and State Locking
-
-Terraform uses a state file to track infrastructure.
-
-```text
-Terraform
-    |
-    v
-State
-    |
-    +-- S3
-    |
-    +-- State Locking
-```
-
-### Terraform State
-
-Terraform state keeps information about resources managed by Terraform.
-
-### Why remote state?
-
-A remote state allows multiple users or environments to work with the same infrastructure state.
-
-### Why state locking?
-
-State locking prevents multiple Terraform operations from modifying the same state at the same time.
-
----
-
-# Day 3 — Terraform Backend
-
-Directory:
-
-```text
-backend/
-└── main.tf
-```
-
-Example:
+File: `backend/main.tf`
 
 ```hcl
+# Configure the AWS Provider
+
 provider "aws" {
   region = "us-west-2"
 }
@@ -792,542 +531,667 @@ resource "aws_dynamodb_table" "basic-dynamodb-table" {
 }
 ```
 
-Initialize:
+Initialize Terraform and create the resources:
 
 ```bash
 terraform init
-```
-
-Create resources:
-
-```bash
 terraform apply
 ```
 
-### Why S3?
-
-S3 can store Terraform state centrally.
-
-### Why DynamoDB?
-
-DynamoDB was used here for Terraform state locking so that concurrent Terraform operations do not modify the same state simultaneously.
-
 ---
 
-# Day 4 — VPC and EKS
+# Day 4 – VPC and EKS Infrastructure
 
-Day 4 focuses on AWS networking and creating an EKS cluster using Terraform.
+## 1. VPC module
 
-Reference:
+The VPC notes cover these networking components:
+
+- VPC
+- Public subnet
+- Private subnet
+- Internet Gateway (IGW)
+- NAT Gateway
+- Route tables
+
+The original notes associate the public and private subnet routing with the Internet Gateway and NAT Gateway.
+
+## 2. EKS module and cluster components
+
+The infrastructure is divided into the control plane and data plane.
+
+| Component | Purpose recorded in the notes |
+|---|---|
+| Master node / control plane | EKS cluster management |
+| Worker node / data plane | Runs application workloads |
+| Cluster IAM role | IAM role and policy for the EKS cluster |
+| Node IAM role | IAM role and policy for worker nodes |
+| Node group | Group of worker nodes |
+
+## 3. Terraform project commands
+
+Project directory: `/e/eks`
+
+Repository:
 
 https://github.com/jh9amn/eks
 
-Navigate:
+Run Terraform commands:
 
 ```bash
 cd /e/eks
-```
-
-Check files:
-
-```bash
 ls -ltr
-```
 
----
-
-# 1. VPC
-
-VPC stands for **Virtual Private Cloud**.
-
-It provides an isolated virtual network inside AWS.
-
-A VPC can contain:
-
-* Subnets
-* Route Tables
-* Internet Gateway
-* NAT Gateway
-* Security-related networking components
-
----
-
-# 2. Public Subnet
-
-A public subnet has a route that allows traffic to an Internet Gateway.
-
-```text
-Internet
-    |
-    v
-Internet Gateway
-    |
-    v
-Public Subnet
-```
-
-### Why?
-
-Resources that require direct public internet connectivity can be placed in public subnets.
-
----
-
-# 3. Private Subnet
-
-A private subnet does not have a direct route to the Internet Gateway for internet access.
-
-For outbound internet access, traffic can go through a NAT Gateway.
-
-```text
-Private Subnet
-      |
-      v
-NAT Gateway
-      |
-      v
-Internet Gateway
-      |
-      v
-Internet
-```
-
-### Why?
-
-Private subnets are useful for workloads that should not be directly exposed to the internet.
-
----
-
-# 4. Internet Gateway
-
-An Internet Gateway, or IGW, connects a VPC to the internet when the appropriate routes and addressing are configured.
-
-```text
-VPC
- |
- v
-Internet Gateway
- |
- v
-Internet
-```
-
----
-
-# 5. NAT Gateway
-
-NAT stands for **Network Address Translation**.
-
-A NAT Gateway allows resources in private subnets to initiate outbound internet connections.
-
-```text
-Private Resource
-      |
-      v
-NAT Gateway
-      |
-      v
-Internet Gateway
-      |
-      v
-Internet
-```
-
-### Why?
-
-An EKS worker node in a private subnet may need to download container images or packages without being directly exposed to inbound internet traffic.
-
----
-
-# 6. Route Table
-
-A route table contains rules that determine where network traffic should be sent.
-
-Example:
-
-```text
-Destination      Target
-0.0.0.0/0        Internet Gateway
-```
-
-or:
-
-```text
-Destination      Target
-0.0.0.0/0        NAT Gateway
-```
-
-### Why?
-
-Route tables control how traffic moves between subnets, gateways, and other network destinations.
-
----
-
-# 7. EKS Architecture
-
-EKS stands for **Amazon Elastic Kubernetes Service**.
-
-It is AWS's managed Kubernetes service.
-
-```text
-EKS Cluster
-    |
-    +--------------------+
-    |                    |
-    v                    v
-Control Plane        Data Plane
-                         |
-                         v
-                    Worker Nodes
-                         |
-                    +----+----+
-                    |    |    |
-                   Pod  Pod  Pod
-```
-
----
-
-# 8. Control Plane
-
-The control plane manages the Kubernetes cluster.
-
-It handles tasks such as:
-
-* Kubernetes API
-* Scheduling
-* Cluster state
-* Resource management
-
-In EKS, AWS manages the Kubernetes control plane.
-
----
-
-# 9. Data Plane
-
-The data plane is where application workloads run.
-
-It contains worker nodes.
-
-```text
-Data Plane
-    |
-    +-- Worker Node
-    |      |
-    |      +-- Pod
-    |      +-- Pod
-    |
-    +-- Worker Node
-           |
-           +-- Pod
-           +-- Pod
-```
-
----
-
-# 10. Worker Node
-
-A worker node is a machine that runs Kubernetes Pods.
-
-It provides:
-
-* CPU
-* Memory
-* Networking
-* Container runtime
-
-The Kubernetes scheduler places Pods on worker nodes.
-
----
-
-# 11. EKS IAM Architecture
-
-IAM stands for **Identity and Access Management**.
-
-Simplified architecture:
-
-```text
-IAM Role
-   |
-   +-- IAM Policies
-          |
-          v
-     EKS Cluster
-```
-
-For worker nodes:
-
-```text
-IAM Role
-   |
-   +-- IAM Policies
-          |
-          v
-     Worker Nodes
-```
-
-### Why IAM?
-
-IAM controls what AWS resources a user, service, or EC2 worker node can access.
-
----
-
-# 12. Terraform Modules
-
-Terraform modules allow infrastructure to be divided into reusable components.
-
-Example:
-
-```text
-eks/
-|
-+-- VPC Module
-|
-+-- EKS Module
-|
-+-- IAM
-|
-+-- Node Group
-```
-
-### Why use modules?
-
-Modules make infrastructure:
-
-* Easier to organize
-* Reusable
-* Easier to maintain
-* Easier to understand
-
----
-
-# 13. Terraform Commands
-
-## Terraform Init
-
-```bash
 terraform init
-```
-
-### What?
-
-Initializes the Terraform working directory.
-
-### Why?
-
-It downloads providers and prepares Terraform to work with the configuration.
-
----
-
-## Terraform Init Reconfigure
-
-```bash
 terraform init -reconfigure
-```
-
-### Why?
-
-Used when Terraform backend configuration needs to be reconfigured instead of using the existing backend settings.
-
----
-
-## Terraform Plan
-
-```bash
 terraform plan
-```
-
-### What?
-
-Shows what Terraform intends to create, modify, or destroy.
-
-### Why?
-
-It allows us to review changes before applying them.
-
-```text
-Terraform Configuration
-        |
-        v
-terraform plan
-        |
-        v
-Review Changes
-        |
-        v
 terraform apply
-```
-
----
-
-## Terraform Apply
-
-```bash
-terraform apply
-```
-
-### What?
-
-Creates or modifies AWS resources according to the Terraform configuration.
-
----
-
-## Terraform Destroy
-
-```bash
 terraform destroy
 ```
 
-### What?
-
-Deletes resources managed by Terraform.
-
-### Why?
-
-Useful for removing development or test infrastructure.
-
-Be careful because this can delete AWS resources.
-
 ---
 
-# Day 4 Overall Architecture
+# Day 5 – Kubernetes Deployment
+
+## 1. Install and configure kubectl
+
+Install kubectl on the VM:
+
+https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
+
+Check the client and cluster versions:
+
+```bash
+kubectl version --client
+kubectl version
+```
+
+The client version is the version of kubectl. The server version is the Kubernetes cluster version.
+
+View and switch Kubernetes contexts:
+
+```bash
+kubectl config view
+kubectl config current-context
+kubectl config use-context cluster-name
+```
+
+## 2. Install AWS CLI
+
+Install unzip:
+
+```bash
+sudo apt install unzip -y
+```
+
+AWS CLI installation guide:
+
+https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html
+
+Download and install AWS CLI version 2:
+
+```bash
+curl "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
+
+unzip awscliv2.zip
+sudo ./aws/install
+```
+
+Configure AWS credentials:
+
+```bash
+vim ~/.aws/credentials
+aws configure
+```
+
+Connect kubectl to the EKS cluster:
+
+```bash
+aws eks update-kubeconfig --region us-west-2 --name my-eks-cluster
+```
+
+Check the active context and worker nodes:
+
+```bash
+kubectl config view
+kubectl config current-context
+kubectl get nodes
+```
+
+If the nodes are listed, kubectl is communicating with the EKS cluster.
+
+## 3. Kubernetes Service Accounts
+
+The notes distinguish between a user account and a ServiceAccount used by workloads such as Pods.
+
+A Pod running a microservice may need a ServiceAccount. The ServiceAccount can be associated with permissions through role-based access control and, in EKS, IAM integration.
+
+Useful commands:
+
+```bash
+kubectl get sa
+kubectl config get-contexts
+kubectl get sa -h
+```
+
+## 4. Kubernetes Deployments: scaling and healing
+
+Containers are ephemeral. A container or Pod can stop, restart, or be replaced.
+
+Kubernetes Deployments help manage application replicas. The notes identify these key capabilities:
+
+- Scaling: increase or decrease the number of running replicas.
+- Healing: replace failed Pods to maintain the desired number of replicas.
+- High availability: run multiple replicas.
+- Load balancing: distribute traffic through a Kubernetes Service.
+- Service discovery: allow services to communicate without depending on changing Pod IP addresses.
+
+## 5. Kubernetes Services and service discovery
+
+Example communication:
 
 ```text
-                         AWS
-                          |
-                         VPC
-                          |
-             +------------+------------+
-             |                         |
-             v                         v
-       Public Subnets            Private Subnets
-             |                         |
-             v                         v
-      Internet Gateway             NAT Gateway
-                                       |
-                                       v
-                                    Internet
+Frontend -> Service -> Backend
+```
 
-                          EKS Cluster
-                              |
-                 +------------+------------+
-                 |                         |
-                 v                         v
-            Control Plane              Data Plane
-                                      Worker Nodes
-                                           |
-                                  +--------+--------+
-                                  |        |        |
-                                 Pod      Pod      Pod
+A backend Pod may receive a different IP address after it is restarted or replaced. A Kubernetes Service provides a stable way to reach the backend.
+
+Services use labels and selectors to identify the Pods that should receive traffic.
+
+The notes also record this traffic flow:
+
+```text
+User -> Service -> Frontend
+```
+
+## 6. Deployment YAML structure
+
+The following is the Deployment structure recorded in the notes. The original notes contain placeholders that must be filled with the actual project values.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name:
+  labels:
+
+spec:
+  replicas:
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ad
+        app.kubernetes.io/: teamname
+    spec:
+      serviceAccount:
+      containers:
+        - name: adservice
+          image:
+          ports:
+          env:
+          volume:
+```
+
+## 7. Service YAML structure
+
+The notes record the following Service structure:
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name:
+  labels:
+
+spec:
+  type: ClusterIP # ClusterIP / NodePort / LoadBalancer
+  ports:
+    - port: 8080
+      targetPort: 8080
+  selector:
+```
+
+## 8. Deploy the application on EKS
+
+Connect to the EC2 instance and check the current Kubernetes context:
+
+```bash
+kubectl config current-context
+kubectl get all
+kubectl get all -n demo
+```
+
+Move to the project Kubernetes directory:
+
+```bash
+cd ultimate-devops-project-demo/
+cd Kubernetes/
+ls -ltra
+```
+
+Apply the ServiceAccount and application manifests:
+
+```bash
+kubectl apply -f serviceaccount.yaml
+kubectl get sa
+
+kubectl apply -f ad/
+```
+
+The notes also record creating and applying a combined YAML file:
+
+```bash
+kubectl apply -f complete-deploy.yaml
+```
+
+Check the deployed resources:
+
+```bash
+kubectl get pods
+kubectl get svc
+kubectl get all
+```
+
+## 9. How microservices communicate
+
+The notes use the Shipping and Quote services as an example.
+
+The Shipping Pod uses the Quote Service name to communicate with it. Kubernetes Service Discovery resolves the Service name and routes traffic to the matching Pods.
+
+The notes record that service addresses are supplied through environment variables and ConfigMaps. This project uses environment variables.
+
+## 10. Kubernetes Service types
+
+| Service type | Access |
+|---|---|
+| ClusterIP | Accessible only from within the Kubernetes cluster |
+| NodePort | Exposes the Service through a port on a cluster node; access is generally within the VPC unless networking allows otherwise |
+| LoadBalancer | Creates an external load balancer for access from outside the cluster |
+
+Recorded LoadBalancer flow:
+
+```text
+API Server -> CCM -> AWS -> Load Balancer -> Service
+```
+
+Check the Frontend Proxy Service:
+
+```bash
+kubectl get svc | grep frontendproxy
 ```
 
 ---
 
-# Day 1 to Day 4 Learning Flow
+# Day 6 – Expose the Application with a LoadBalancer
 
-```text
-DAY 1
-AWS EC2
-   |
-   v
-SSH
-   |
-   v
-Docker
-   |
-   v
-Docker Compose
-   |
-   v
-Go Containerization
-   |
-   v
-Docker Image
+## 1. Connect to EC2
 
-
-DAY 2
-Java
- |
- v
-Gradle
- |
- v
-Ad Service
- |
- v
-Application Build
-
-
-DAY 3
-Java Containerization
-        |
-        v
-Python Containerization
-        |
-        v
-Rust Containerization
-        |
-        v
-Docker Hub
-        |
-        v
-Terraform Backend
-        |
-        +-- S3
-        |
-        +-- State Locking
-
-
-DAY 4
-AWS Networking
-      |
-      v
-VPC
-      |
-      +-- Public Subnet
-      +-- Private Subnet
-      +-- Internet Gateway
-      +-- NAT Gateway
-      +-- Route Tables
-      |
-      v
-EKS
-      |
-      +-- Control Plane
-      +-- Data Plane
-      +-- Worker Nodes
-      +-- IAM
-      |
-      v
-Terraform
+```bash
+cd /c/Users/amank/Downloads/
+ssh -i devops-demo.pem ubuntu@15.252.146.101
 ```
 
-# Key Concepts Learned
+Move to the Kubernetes directory:
 
-| Technology       | Purpose                                        |
-| ---------------- | ---------------------------------------------- |
-| AWS EC2          | Virtual server                                 |
-| SSH              | Secure remote server access                    |
-| Docker           | Containerization                               |
-| Docker Compose   | Run multiple containers                        |
-| Dockerfile       | Instructions to build an image                 |
-| Docker Image     | Packaged application                           |
-| Docker Container | Running image                                  |
-| Docker Hub       | Container image registry                       |
-| Go               | Product Catalog service                        |
-| Java             | Ad service                                     |
-| Python           | Recommendation service                         |
-| Rust             | Shipping service                               |
-| Terraform        | Infrastructure as Code                         |
-| Terraform State  | Tracks managed infrastructure                  |
-| S3               | Remote Terraform state storage                 |
-| State Locking    | Prevents conflicting state operations          |
-| VPC              | AWS virtual network                            |
-| Subnet           | Network segment inside VPC                     |
-| Internet Gateway | VPC internet connectivity                      |
-| NAT Gateway      | Outbound internet access for private resources |
-| Route Table      | Controls network routing                       |
-| EKS              | Managed Kubernetes                             |
-| Control Plane    | Manages Kubernetes cluster                     |
-| Data Plane       | Runs workloads                                 |
-| Worker Node      | Runs Kubernetes Pods                           |
-| IAM              | AWS access control                             |
-| Terraform Module | Reusable infrastructure configuration          |
+```bash
+cd /ultimate-devops-project-demo/kubernetes
+```
+
+Find the Frontend Proxy Service:
+
+```bash
+kubectl get svc | grep frontendproxy
+```
+
+## 2. Change the Service type to LoadBalancer
+
+Edit the Frontend Proxy Service:
+
+```bash
+kubectl edit svc opentelemetry-demo-frontendproxy
+```
+
+Change the Service type:
+
+```yaml
+spec:
+  type: LoadBalancer
+```
+
+The notes mention that provisioning the AWS Load Balancer may take at least five minutes.
+
+Check the Service:
+
+```bash
+kubectl get svc opentelemetry-demo-frontendproxy
+```
+
+When the external address is assigned, use the LoadBalancer DNS name to access the application.
+
+Example format recorded in the notes:
+
+```text
+a77f1__________.elb.amazonaws.com/8080
+```
+
+## 3. LoadBalancer notes
+
+The notes include a section to study the disadvantages of the LoadBalancer Service type and the advantages of using Ingress.
+
+---
+
+# Day 7 – Ingress and AWS Load Balancer Controller
+
+## 1. Why Ingress is used
+
+The notes compare accessing an application through a LoadBalancer DNS name with accessing it through a domain name.
+
+DNS lookup examples:
+
+```bash
+nslookup amazon.com
+nslookup LB-service-our-dns
+```
+
+The recorded concern is that users may access the application through the LoadBalancer DNS name rather than the intended domain.
+
+The traffic flow recorded in the notes is:
+
+```text
+User -> LoadBalancer -> Frontend
+```
+
+## 2. Ingress resource structure
+
+Ingress defines rules for incoming HTTP/HTTPS traffic and routes that traffic to Kubernetes Services.
+
+The notes record this basic structure:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name:
+  labels:
+
+spec:
+  rules:
+    - host: amazon.com
+      http:
+        paths:
+          - path: /
+            backend:
+              service:
+```
+
+## 3. Kubernetes traffic flow
+
+The notes summarize the responsibilities as follows:
+
+- Deployment manages Pods, including scaling and healing.
+- Service provides service discovery and stable access to Pods.
+- Ingress customizes incoming traffic routing.
+
+Recorded flow:
+
+```text
+Pods <- Deployment <- Service <- Ingress Resource
+```
+
+Ingress resource and Ingress Controller flow:
+
+```text
+Ingress -> Ingress Controller -> LoadBalancer
+```
+
+The notes mention these Ingress Controller options:
+
+- AWS Load Balancer Controller (ALB)
+- NGINX Ingress Controller
+
+## 4. Prepare the AWS Load Balancer Controller
+
+Connect to the EC2 instance and check the tools and cluster context:
+
+```bash
+eksctl version
+kubectl config current-context
+```
+
+Reference guide:
+
+https://github.com/jh9amn/ultimate-devops-project-aws/blob/main/14-kubernetes-ingress-controller.md
+
+Topics recorded for this setup:
+
+- OIDC Connector
+- OIDC Provider
+- IAM Role and Policy
+- ELB
+- ALB
+- EKS
+- ServiceAccount
+
+## 5. How a Pod accesses AWS resources
+
+Question recorded in the notes:
+
+**How can a Pod inside an EKS cluster perform an operation on a resource outside the EKS cluster?**
+
+Answer recorded in the notes:
+
+Every Pod has a ServiceAccount. Create an IAM role with the required permissions, then connect the IAM role to the Kubernetes ServiceAccount using the IAM OIDC provider.
+
+## 6. Associate the IAM OIDC provider with the EKS cluster
+
+Set the cluster name and retrieve the OIDC ID:
+
+```bash
+export cluster_name=my-eks-cluster
+
+oidc_id=$(aws eks describe-cluster \
+  --name $cluster_name \
+  --query "cluster.identity.oidc.issuer" \
+  --output text | cut -d '/' -f 5)
+
+echo $oidc_id
+```
+
+Associate the OIDC provider:
+
+```bash
+eksctl utils associate-iam-oidc-provider \
+  --cluster $cluster_name \
+  --approve
+```
+
+## 7. Download the AWS Load Balancer Controller IAM policy
+
+Download the policy file:
+
+```bash
+curl -O https://raw.githubusercontent.com/kubernetes-sigs/aws-load-balancer-controller/v2.11.0/docs/install/iam_policy.json
+```
+
+Check the downloaded file:
+
+```bash
+ls
+cat iam_policy.json
+```
+
+## 8. Create the IAM policy
+
+Run the following command to create the IAM policy in AWS:
+
+```bash
+aws iam create-policy \
+  --policy-name AWSLoadBalancerControllerIAMPolicy \
+  --policy-document file://iam_policy.json
+```
+
+## 9. Create the IAM ServiceAccount
+
+Create a Kubernetes ServiceAccount and associate it with the IAM role and policy:
+
+```bash
+eksctl create iamserviceaccount \
+  --cluster=<your-cluster-name> \
+  --namespace=kube-system \
+  --name=aws-load-balancer-controller \
+  --role-name AmazonEKSLoadBalancerControllerRole \
+  --attach-policy-arn=arn:aws:iam::<your-aws-account-id>:policy/AWSLoadBalancerControllerIAMPolicy \
+  --approve
+```
+
+Replace the placeholders with the actual cluster name and AWS account ID.
+
+## 10. Install the AWS Load Balancer Controller using Helm
+
+Add the EKS Helm repository and update it:
+
+```bash
+helm repo add eks https://aws.github.io/eks-charts
+helm repo update eks
+```
+
+Install the controller:
+
+```bash
+helm install aws-load-balancer-controller eks/aws-load-balancer-controller \
+  -n kube-system \
+  --set clusterName=<your-cluster-name> \
+  --set serviceAccount.create=false \
+  --set serviceAccount.name=aws-load-balancer-controller \
+  --set region=<region> \
+  --set vpcId=<your-vpc-id>
+```
+
+Check the controller Pods and logs:
+
+```bash
+kubectl get pods -n kube-system
+kubectl logs aws-load-balancer-controller------ -n kube-system
+```
+
+The notes record that successful installation should be checked by confirming that the controller is running and that its logs do not show errors.
+
+---
+
+# Day 8 – Create and Test an Ingress Resource
+
+## 1. Change the Frontend Proxy Service to NodePort
+
+Connect to the EC2 instance and check the current Service configuration:
+
+```bash
+kubectl edit svc opentelemetry-demo-frontendproxy
+```
+
+Change the Service type from `LoadBalancer` to `NodePort`:
+
+```yaml
+spec:
+  type: NodePort
+```
+
+## 2. Create the Ingress YAML file
+
+Move to the project Kubernetes directory and then to the Frontend Proxy directory:
+
+```bash
+cd ultimate-devops-project-demo/Kubernetes/
+cd frontendendproxy/
+ls
+```
+
+Create the Ingress manifest:
+
+```bash
+vim ingress.yaml
+```
+
+Ingress configuration recorded in the notes:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: frontend-proxy
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+
+spec:
+  ingressClassName: alb
+  rules:
+    - host: example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: opentelemetry-demo-frontendproxy
+                port:
+                  number: 8080
+```
+
+## 3. Apply the Ingress resource
+
+```bash
+kubectl apply -f ingress.yaml
+kubectl get ing
+```
+
+## 4. Troubleshoot when the Ingress address is not assigned
+
+Check the controller Pods:
+
+```bash
+kubectl get pods -n kube-system
+```
+
+Check the controller logs:
+
+```bash
+kubectl logs aws-load-balancer-controller-86---- -n kube-system
+```
+
+Check the LoadBalancer DNS name:
+
+```bash
+nslookup k8s-default-frontend-68e--------
+```
+
+The notes also record adding a local DNS mapping through the `/etc/hosts` file:
+
+```bash
+sudo vim /etc/hosts
+```
+
+Add the IP address and domain mapping:
+
+```text
+ip-address example.com
+```
+
+---
+
+# Project Repository Links
+
+- Main project: https://github.com/jh9amn/ultimate-devops-project-demo
+- EKS Terraform project: https://github.com/jh9amn/eks
+- AWS Ingress Controller guide: https://github.com/jh9amn/ultimate-devops-project-aws/blob/main/14-kubernetes-ingress-controller.md
+- Product Catalog README: https://github.com/jh9amn/ultimate-devops-project-demo/blob/main/src/product-catalog/README.md
+- Docker installation: https://docs.docker.com/engine/install/ubuntu/
+- kubectl installation: https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
+- Terraform installation: https://developer.hashicorp.com/terraform/install#linux
+- AWS CLI installation: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html
+
+---
+
+## Notes
+
+- Commands and configuration examples are organized from the supplied notes.
+- Values shown inside angle brackets, such as `<your-cluster-name>`, are placeholders and must be replaced before running the commands.
+- Some original notes contained incomplete YAML fields, shortened resource names, or example DNS names. Those are retained as placeholders where the original value was not available.
