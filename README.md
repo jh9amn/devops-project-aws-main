@@ -631,6 +631,10 @@ Alternatively, use the complete Docker Hub image name:
 docker push docker.io/jh9amn/product-catalog:v2
 docker push docker.io/jh9amn/adservice:v1
 docker push docker.io/jh9amn/recommendationservice:v1
+
+## Run locally with docker-compose.yml file and Access whole service with frontend microservice
+docker compose down
+docker compose up or docker compose up -d
 ```
 
 ## 2. AWS CLI configuration note
