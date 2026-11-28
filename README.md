@@ -249,37 +249,72 @@ vim Dockerfile
 Dockerfile:
 
 ```dockerfile
-# Stage 1: Build the Go application
+# ============================================================
+# STAGE 1: BUILD THE GO APPLICATION
+# ============================================================
+
+# Use the official Go image with Go version 1.22 and Alpine Linux.
+# Go is required to compile and build the application.
+# Alpine is a lightweight Linux distribution.
+# AS builder gives this stage the name "builder".
 FROM golang:1.22-alpine AS builder
 
-# Set the working directory inside the container
+# Set the working directory inside the container.
+# All following commands will execute relative to this directory.
 WORKDIR /usr/src/app
 
-# Copy all project files into the container
+# Copy all project files from the host machine into the container.
+# The first "." represents the current project directory on the host.
+# The second "." represents the working directory inside the container.
+# This includes Go source files and dependency configuration files.
 COPY . .
 
-# Download Go dependencies
+# Download all Go modules required by the application.
+# Go reads the go.mod file to identify project dependencies.
+# Downloaded dependencies are used during the application build.
 RUN go mod download
 
-# Compile the Go application
+# Compile the Go application.
+# go build compiles the Go source code.
+# -o product-catalog specifies the name of the generated executable.
+# ./ tells Go to build the package in the current directory.
 RUN go build -o product-catalog ./
 
-# Stage 2: Create the final runtime image
+
+# ============================================================
+# STAGE 2: CREATE THE FINAL RUNTIME IMAGE
+# ============================================================
+
+# Start a new stage using the lightweight Alpine Linux image.
+# The Go compiler and build tools are not needed to run the application.
+# This helps reduce the size of the final Docker image.
 FROM alpine AS release
 
-# Set the working directory
+# Set the working directory inside the final runtime container.
 WORKDIR /usr/src/app
 
-# Copy product data into the final image
+# Copy the products directory from the host project into the container.
+# This directory contains product data or other files required by the application.
+# The application can access these files at runtime.
 COPY ./products ./products
 
-# Copy the compiled executable from the builder stage
+# Copy the compiled Go executable from the builder stage.
+# --from=builder specifies that the file comes from the first build stage.
+# /usr/src/app/product-catalog is the executable created during the build.
+# ./ places the executable in the current working directory.
+# This copies only the compiled application, not the complete Go build environment.
 COPY --from=builder /usr/src/app/product-catalog ./
 
-# Set the application port
+# Set the default port for the Product Catalog service.
+# The application can read this environment variable to determine
+# which port it should listen on.
+# This value can be overridden when starting the container.
 ENV PRODUCT_CATALOG_PORT=8088
 
-# Start the application when the container runs
+# Define the command that starts the Product Catalog application.
+# ./product-catalog runs the compiled Go executable.
+# ENTRYPOINT makes this the main process when the container starts.
+# The JSON/exec form runs the executable directly without a shell.
 ENTRYPOINT ["./product-catalog"]
 ```
 
