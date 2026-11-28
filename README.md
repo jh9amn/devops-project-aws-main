@@ -519,17 +519,54 @@ vim Dockerfile
 Dockerfile:
 
 ```dockerfile
+# ============================================================
+# STAGE 1: SET UP THE PYTHON APPLICATION
+# ============================================================
+
+# Use the official Python image with Python version 3.12.
+# slim-bookworm is a lightweight version based on Debian Bookworm.
+# AS base gives this stage the name "base".
 FROM python:3.12-slim-bookworm AS base
 
+# Set the working directory inside the container.
+# All following commands will execute relative to this directory.
+# Docker creates the directory if it does not already exist.
 WORKDIR /usr/src/app
 
+# Copy the requirements.txt file from the host project
+# into the working directory inside the container.
+# requirements.txt contains the Python packages and their versions
+# required by the application.
 COPY requirements.txt ./
 
+# Upgrade pip to the latest available version.
+# pip is Python's package installer.
+# --upgrade ensures that the existing pip version is updated.
 RUN pip install --upgrade pip
+
+# Install all Python dependencies listed in requirements.txt.
+# -r tells pip to read the package names and versions from the file.
+# These packages are required for the application to run.
 RUN pip install -r requirements.txt
 
+# Copy the remaining project files from the host machine
+# into the container's working directory.
+# This includes the Python source code and other application files.
+# The first "." represents the project directory on the host.
+# The second "." represents the current working directory in the container.
 COPY . .
 
+
+# ============================================================
+# STAGE 2: START THE PYTHON APPLICATION
+# ============================================================
+
+# Define the default command that runs when the container starts.
+# ENTRYPOINT specifies the main process of the container.
+# "python" invokes the Python interpreter installed in the base image.
+# "recommendation_server.py" is the Python file that starts the
+# Recommendation Server application.
+# The JSON/exec form runs the command directly without a shell.
 ENTRYPOINT ["python", "recommendation_server.py"]
 ```
 
