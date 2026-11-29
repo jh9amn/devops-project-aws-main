@@ -642,14 +642,107 @@ docker compose up -d
 ```
 
 
-## 2. AWS CLI configuration note
+## 2. AWS CLI Configuration
 
-The original notes record checking the AWS configuration directory:
+### Configure AWS CLI to perform Terraform operations
+
+Before using Terraform to create or manage AWS resources, configure AWS CLI on your local machine.
+
+### Step 1: Install and verify AWS CLI
 
 ```bash
+# Check the installed AWS CLI version.
+aws --version
+````
+
+### **Step 2: Create AWS security credentials**
+
+- Log in to your AWS account.
+- Open IAM (Identity and Access Management).
+- Create an IAM user with the required permissions.
+- Generate an Access Key ID and Secret Access Key.
+- Keep these credentials secure.
+
+### **Step 3: Configure AWS credentials**
+
+```
+# Start the AWS CLI configuration process.
+aws configure
+```
+
+Enter the following details when prompted:
+
+```
+AWS Access Key ID:     <your-access-key-id>
+AWS Secret Access Key: <your-secret-access-key>
+Default region name:   ap-south-1
+Default output format: json
+```
+
+**Configuration details:**
+
+- **Access Key ID:** Identifies the IAM user's access key.
+- **Secret Access Key:** Secret credential associated with the access key.
+- **Default Region:** AWS region where you want to create resources. For example, `ap-south-1` (Mumbai).
+- **Output Format:** Defines how AWS CLI displays command output, such as `json`, `text`, or `table`.
+
+### **Step 4: Verify AWS configuration files**
+
+```
+# List files inside the AWS configuration directory.
 ls ~/.aws/
 ```
 
+Expected directory structure:
+
+```
+.aws/
+├── credentials
+└── config
+```
+
+- `credentials`: Stores AWS Access Key ID and Secret Access Key.
+- `config`: Stores default region and output format settings.
+
+### **Step 5: Verify AWS authentication**
+
+```
+# Display the identity associated with the configured AWS credentials.
+aws sts get-caller-identity
+```
+
+If configuration is successful, AWS returns details such as:
+
+- AWS Account ID
+- IAM User or Role ARN
+- User ID
+
+### **Important Security Notes**
+
+- Never upload AWS credentials to GitHub.
+- Never share your Secret Access Key.
+- Do not hardcode AWS credentials in Terraform configuration files.
+- Use IAM roles or AWS IAM Identity Center where appropriate.
+- Follow the principle of least privilege by granting only the permissions required.
+
+### **Step 6: Configure Terraform AWS Provider**
+
+Once AWS CLI is configured, Terraform can use the credentials to authenticate with your AWS account.
+
+Example `provider.tf`:
+
+```
+provider "aws" {
+  region = "ap-south-1"
+}
+```
+
+**Why is AWS CLI configuration required for Terraform?**
+
+Terraform uses AWS credentials to authenticate with your AWS account. Once configured, the AWS provider can communicate with AWS services to create, update, and delete infrastructure resources.
+
+```
+```
 ## 3. Terraform remote state backend resources
 
 The backend configuration uses:
@@ -690,6 +783,7 @@ Initialize Terraform and create the resources:
 
 ```bash
 terraform init
+terraform plan
 terraform apply
 ```
 
