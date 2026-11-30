@@ -908,6 +908,10 @@ kubectl get nodes
 
 If the nodes are listed, kubectl is communicating with the EKS cluster.
 
+For more reference, check each service folder have two kubernetes files deploy.yaml and svc.yaml:
+
+https://github.com/jh9amn/ultimate-devops-project-demo/tree/main/kubernetes
+
 ## 3. Kubernetes Service Accounts
 
 The notes distinguish between a user account and a ServiceAccount used by workloads such as Pods.
