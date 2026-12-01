@@ -1369,7 +1369,7 @@ eksctl version
 kubectl config current-context
 ```
 
-Reference guide:
+Deploy to ALB Ingress Controller Steps and Reference guide:
 
 https://github.com/jh9amn/ultimate-devops-project-aws/blob/main/14-kubernetes-ingress-controller.md
 
