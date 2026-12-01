@@ -1434,6 +1434,7 @@ ip-address example.com
 
 # Project Repository Links
 
+- ReadMe for Each step and concept: https://github.com/jh9amn/opentelemetry-project-aws-main-handson/edit/main/README.md
 - Main project: https://github.com/jh9amn/ultimate-devops-project-demo
 - EKS Terraform project: https://github.com/jh9amn/eks
 - AWS Ingress Controller guide: https://github.com/jh9amn/ultimate-devops-project-aws/blob/main/14-kubernetes-ingress-controller.md
@@ -1442,6 +1443,8 @@ ip-address example.com
 - kubectl installation: https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
 - Terraform installation: https://developer.hashicorp.com/terraform/install#linux
 - AWS CLI installation: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html
+- Kubernetes Service and deployment: https://github.com/jh9amn/ultimate-devops-project-demo/tree/main/kubernetes
+
 
 ---
 
