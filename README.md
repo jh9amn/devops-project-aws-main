@@ -938,6 +938,8 @@ Kubernetes Deployments help manage application replicas. The notes identify thes
 - Load balancing: distribute traffic through a Kubernetes Service.
 - Service discovery: allow services to communicate without depending on changing Pod IP addresses.
 
+Kubernetes deployement resource taking care of Scaling and Healing.
+
 ## 5. Kubernetes Services and service discovery
 
 Example communication:
