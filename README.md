@@ -1126,6 +1126,8 @@ Example format recorded in the notes:
 
 ```text
 a77f1__________.elb.amazonaws.com/8080
+
+http://ac1daccb073f54408a6edbab4a911377-1458146664.us-west-2.elb.amazonaws.com:8080/product/66VCHSJNUP
 ```
 
 ## 3. LoadBalancer notes
