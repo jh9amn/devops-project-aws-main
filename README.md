@@ -1354,8 +1354,18 @@ The notes mention these Ingress Controller options:
 
 Connect to the EC2 instance and check the tools and cluster context:
 
+Install eksctl:
+
 ```bash
+curl --silent --location "https://github.com/eksctl-io/eksctl/releases/latest/download/eksctl_$(uname -s)_amd64.tar.gz" -o eksctl.tar.gz
+
+tar -xzf eksctl.tar.gz -C /tmp && rm eksctl.tar.gz
+sudo mv /tmp/eksctl /usr/local/bin
+
 eksctl version
+```
+
+```bash
 kubectl config current-context
 ```
 
