@@ -1134,6 +1134,158 @@ http://ac1daccb073f54408a6edbab4a911377-1458146664.us-west-2.elb.amazonaws.com:8
 
 The notes include a section to study the disadvantages of the LoadBalancer Service type and the advantages of using Ingress.
 
+In Kubernetes, both **LoadBalancer** and **Ingress** expose applications outside the cluster. However, Ingress provides a more flexible and cost-effective way to manage external HTTP/HTTPS traffic.
+
+Let's understand the disadvantages of LoadBalancer and the advantages of Ingress.
+
+## **1. Disadvantages of LoadBalancer Service Type**
+
+When you create a Kubernetes Service with `type: LoadBalancer`, Kubernetes provisions an external load balancer through your cloud provider (AWS, Azure, GCP, etc.).
+
+[Exposing Kubernetes Services - Load Balancers - Kemp](https://images.openai.com/static-rsc-4/pYGB-_sWAmeytIMSYhpg7wpAMgGhv0u4OIvvv7DS1SxIOaQFdbfRe7GPoL_u5shNuxa2xcm3kIB8skr7OoaZXrW9zDMsjdrUDZq8nloX3fJOQh8ERtJX_P53RbUtNm0BkGANI_8i-9rm2f4XZEA8_PhmkQmYkYH7bMbikQ4jXrU?purpose=inline)
+
+[kemptechnologies.com](https://kemptechnologies.com/blog/exposing-kubernetes-services-load-balancer?utm_source=chatgpt.com)
+
+**Disadvantages:**
+
+1\. **High Cost:** Every LoadBalancer Service can provision a separate cloud load balancer. If you have 10 applications, you might need 10 load balancers, increasing infrastructure costs.
+
+2\. **Resource Consumption:** Multiple load balancers consume additional cloud resources.
+
+3\. **Limited Routing:** LoadBalancer primarily exposes services at the network level (TCP/UDP). It does not natively provide advanced HTTP routing based on URL paths or hostnames.
+
+4\. **Difficult Management:** Managing multiple external IP addresses and load balancers becomes complex as the number of applications grows.
+
+5\. **Limited Flexibility:** Advanced routing features, such as path-based routing, hostname-based routing, and SSL termination, generally require additional configurations or components.
+
+## **2. Advantages of Ingress**
+
+Ingress is a Kubernetes API object that manages external HTTP and HTTPS traffic to multiple services inside a Kubernetes cluster.
+
+It works with an **Ingress Controller**, such as NGINX Ingress Controller or AWS Load Balancer Controller.
+
+[Kubernetes Ingress Controller Simplified: Route Traffic Efficiently | Gideon Adurota posted on the topic | LinkedIn](https://images.openai.com/static-rsc-4/dr6EXUU1jmsdGSIpb2VpE42wcKzGpR7WrYClgJYNE90XY2ksWgSL4SMGIj34G6CrbOW28L0l2AhpFa2pucTrKPuGzT1Aa_X1sspwQoDtXjmWMWqWtz4Tub2YFTIkAvMx_Ht4OgxYuvFVNdbIYk6p1WZ4x0yAtr2pNej50oKSvDI?purpose=inline)
+
+[linkedin.com](https://www.linkedin.com/posts/gideonadurota_devops-ingress-traffic-activity-7421526002264272896-GJ7R?utm_source=chatgpt.com)
+
+**Advantages:**
+
+1\. **Cost Effective:** A single Ingress Controller can route traffic to multiple services, reducing the need for separate external load balancers.
+
+2\. **Path-Based Routing:** Routes traffic to different services based on URL paths.
+
+- `/api` → Backend Service
+- `/admin` → Admin Service
+- `/products` → Product Service
+
+3\. **Host-Based Routing:** Routes traffic based on domain names.
+
+- `api.example.com` → API Service
+- `shop.example.com` → Shop Service
+
+4\. **SSL/TLS Termination:** Supports HTTPS and can manage TLS certificates at the Ingress Controller level.
+
+5\. **Centralized Traffic Management:** You can manage routing rules for multiple applications from a centralized configuration.
+
+6\. **Scalability:** Makes it easier to expose and manage multiple microservices using a common entry point.
+
+## **3. LoadBalancer vs Ingress**
+
+| Feature             | LoadBalancer            | Ingress                                       |
+| ------------------- | ----------------------- | --------------------------------------------- |
+| External access     | Yes                     | Yes                                           |
+| Cloud load balancer | Usually one per Service | Depends on controller architecture            |
+| Cost                | Can be expensive        | Often more cost-effective                     |
+| Path-based routing  | Not natively            | Yes                                           |
+| Host-based routing  | Not natively            | Yes                                           |
+| SSL/TLS termination | Depends on provider     | Supported                                     |
+| HTTP/HTTPS routing  | Basic                   | Advanced                                      |
+| Multiple services   | Separate LB per Service | One controller can route to multiple Services |
+
+## **4. Practical Example**
+
+Suppose you are deploying an e-commerce application with three microservices:
+
+- Frontend
+- Backend
+- Admin Dashboard
+
+**Approach 1: Using LoadBalancer**
+
+[How to Create a Kubernetes Cluster Locally - Simple Tutorial | Capital One](https://images.openai.com/static-rsc-4/-WrNIAsNGCCUjvn8dT8z__GsBanR0a2nlDBsVNbiv2CqOsLxXqA5PJHhjz2jBsdiwh0WezP01qWh3GNyW_LqKSu4SRHsMyYvJfzAsijNTRZJjMbXf3y-5EGdW7omOF6-0oAkzjRJaSTFzZ0m6_mIu1lCIRKrPRIcZkfK5_8zi4w?purpose=inline)
+
+[capitalone.com](https://www.capitalone.com/tech/software-engineering/create-and-deploy-kubernetes-clusters/?utm_source=chatgpt.com)
+
+You may need three external load balancers:
+
+- LoadBalancer 1 → Frontend
+- LoadBalancer 2 → Backend
+- LoadBalancer 3 → Admin Dashboard
+
+This can increase cloud infrastructure costs.
+
+**Approach 2: Using Ingress**
+
+[Exposing Kubernetes services to the internet | Scaleway Documentation](https://images.openai.com/static-rsc-4/uhwEq13_pT5uz2RoOyLYPs7EsAY5FRZ2jxJimDIW_svr5jdeZjptTOWyBkETVttV5dDvdAwWsJgGRUJeoEDtnexKPCsevQIBnl7soSWvadcFrNE33V1pjhoKaqh2JQU7BUwMgH0wbFqxo10vmrG1WpU6l71XaBLVJjEC6bDFxJk?purpose=inline)
+
+[scaleway.com](https://www.scaleway.com/en/docs/kubernetes/reference-content/exposing-services/?utm_source=chatgpt.com)
+
+You can use one Ingress Controller to route traffic:
+
+| URL                 | Destination     |
+| ------------------- | --------------- |
+| `example.com/`      | Frontend        |
+| `example.com/api`   | Backend         |
+| `example.com/admin` | Admin Dashboard |
+
+One external entry point can handle requests for all three services.
+
+## **5. Important: How Ingress Works**
+
+The architecture looks like this:
+
+**Internet / Client**
+
+**Cloud LoadBalancer**
+
+External entry point
+
+**Ingress Controller (NGINX)**
+
+Evaluates routing rules
+
+**Frontend**
+
+Service
+
+**Backend**
+
+Service
+
+**Admin**
+
+Service
+
+**Important distinction:**
+
+- Ingress is a set of routing rules.
+- Ingress Controller actually implements those rules and handles traffic.
+- A LoadBalancer Service can expose the Ingress Controller externally.
+
+## **6. Interview Answer**
+
+**Question: Why do we prefer Ingress over LoadBalancer in Kubernetes?**
+
+"In Kubernetes, using the LoadBalancer Service type for every application can increase infrastructure costs because each Service may provision a separate cloud load balancer. Ingress solves this problem by providing a centralized entry point to manage traffic for multiple applications. It supports host-based routing, path-based routing, and SSL/TLS termination. Therefore, Ingress is generally more cost-effective and flexible when managing multiple HTTP/HTTPS-based microservices."
+
+Remember for interviews
+
+**LoadBalancer = External exposure for an individual Service.**
+
+**Ingress = Centralized HTTP/HTTPS routing for multiple Services.**
+
+*One more thing:* Ingress is primarily for HTTP/HTTPS traffic. For TCP/UDP workloads or direct external exposure, LoadBalancer can still be the better choice. Also, Kubernetes Ingress is now a frozen API; Gateway API is the recommended direction for more advanced traffic management.
+
 ---
 
 # Day 7 – Ingress and AWS Load Balancer Controller
