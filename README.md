@@ -1589,7 +1589,7 @@ ip-address example.com
 
 ---
 
-# Day - 9 Route 53, GitHub Actions CI, and GitOps with Argo CD
+## Day 9 – Route 53, GitHub Actions CI, and GitOps with Argo CD
 
 This guide explains how to connect a custom domain to a Kubernetes application, automate build and image publishing with GitHub Actions, and deploy application changes using Argo CD.
 
