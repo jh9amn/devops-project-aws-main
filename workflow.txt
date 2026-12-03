@@ -582,11 +582,10 @@ nslookup k8s-default-frontend-68e--------
 sudo vim /etc/hosts
 write your own dns record
     ip-address example.com
-   
-# Route 53, buy domain, map that domain into ingress.yaml
 
+# Day-9 Route 53, buy domain, map that domain into ingress.yaml
 
-# CICD
+## CICD
 ci: runs around build process
 cd: runs around deployment process
 
@@ -759,6 +758,7 @@ Advantage:
 - reconclation of state (source of truth)
 - continuous (sync)
 
+Install ArgoCD in EC2 instance
 - connect to ec2 instance
 kubectl create namespace argocd
 kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
