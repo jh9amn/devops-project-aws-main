@@ -13,7 +13,7 @@ A step-by-step record of the commands, configuration files, and concepts used wh
 7. [Day 6 – Expose the Application with a LoadBalancer](#day-6--expose-the-application-with-a-loadbalancer)
 8. [Day 7 – Ingress and AWS Load Balancer Controller](#day-7--ingress-and-aws-load-balancer-controller)
 9. [Day 8 – Create and Test an Ingress Resource](#day-8--create-and-test-an-ingress-resource)
-
+10. [Day 9 – Route 53, GitHub Actions CI, and GitOps with Argo CD](#day-9--route-53-github-actions-ci-and-gitops-with-argo-cd)
 ---
 
 # Day 1 – VM Setup, Tools, Docker Compose, and Product Catalog
@@ -1588,6 +1588,1047 @@ ip-address example.com
 ```
 
 ---
+
+# Day - 9 Route 53, GitHub Actions CI, and GitOps with Argo CD
+
+This guide explains how to connect a custom domain to a Kubernetes application, automate build and image publishing with GitHub Actions, and deploy application changes using Argo CD.
+
+The examples use the Product Catalog service and assume that:
+- The application is stored in a GitHub repository.
+- The application has a Dockerfile in `src/product-catalog/`.
+- Kubernetes manifests are stored in `kubernetes/productcatalog/`.
+- The Kubernetes cluster is already running.
+- An Ingress controller is installed in the cluster.
+- You own or plan to purchase a domain name.
+
+Replace example values such as the repository name, domain, image name, and AWS region with your actual values.
+
+---
+
+## Table of contents
+
+1. [Route 53 and custom domain setup](#1-route-53-and-custom-domain-setup)
+2. [CI/CD fundamentals](#2-cicd-fundamentals)
+3. [GitHub Actions overview](#3-github-actions-overview)
+4. [Create the Product Catalog CI workflow](#4-create-the-product-catalog-ci-workflow)
+5. [Test the GitHub Actions workflow](#5-test-the-github-actions-workflow)
+6. [GitOps fundamentals](#6-gitops-fundamentals)
+7. [Install Argo CD](#7-install-argo-cd)
+8. [Access the Argo CD dashboard safely](#8-access-the-argo-cd-dashboard-safely)
+9. [Create an Argo CD application](#9-create-an-argo-cd-application)
+10. [Verify deployments in Kubernetes](#10-verify-deployments-in-kubernetes)
+11. [Complete CI and GitOps flow](#11-complete-ci-and-gitops-flow)
+12. [Important corrections and security practices](#12-important-corrections-and-security-practices)
+
+---
+
+## 1. Route 53 and custom domain setup
+
+### What is Amazon Route 53?
+
+Amazon Route 53 is an AWS service used for DNS (Domain Name System) management.
+
+DNS translates a human-readable domain name, such as `shop.example.com`, into the address of the server or load balancer that serves the application.
+
+For a Kubernetes application, the usual request path is:
+
+```text
+User's browser
+      |
+      | https://shop.example.com
+      v
+Amazon Route 53
+      |
+      | DNS lookup
+      v
+Ingress Load Balancer
+      |
+      v
+Kubernetes Ingress
+      |
+      v
+Kubernetes Service
+      |
+      v
+Product Catalog Pods
+```
+
+### Step 1: Purchase or register a domain
+
+1. Sign in to the AWS Management Console.
+2. Open **Route 53**.
+3. Open **Registered domains**.
+4. Search for an available domain.
+5. Register the domain and complete the registration process.
+
+You can also purchase a domain through another registrar. If you do that, you can still use Route 53 for DNS hosting by updating the registrar's nameservers to the Route 53 hosted-zone nameservers.
+
+### Step 2: Create a hosted zone
+
+A hosted zone contains the DNS records for a domain.
+
+1. Open Route 53.
+2. Select **Hosted zones**.
+3. Choose **Create hosted zone**.
+4. Enter your domain, for example `example.com`.
+5. Select **Public hosted zone**.
+6. Create the hosted zone.
+
+Route 53 creates a set of authoritative nameservers for the hosted zone. If your domain is registered elsewhere, copy these nameservers into your domain registrar's DNS settings.
+
+### Step 3: Find the Ingress load balancer address
+
+Check the Ingress resources:
+
+```bash
+# List Ingress resources across all namespaces.
+kubectl get ingress -A
+
+# Inspect a particular Ingress and its load balancer address.
+kubectl describe ingress <ingress-name> -n <namespace>
+```
+
+You can also inspect the Ingress controller's Service:
+
+```bash
+# Find Services in the Ingress controller namespace.
+kubectl get svc -n <ingress-controller-namespace>
+```
+
+For a cloud-managed Ingress controller, the Ingress status or controller Service may show a load balancer hostname.
+
+**Important:** A Kubernetes Ingress resource does not create a load balancer by itself. You need a functioning Ingress controller, such as AWS Load Balancer Controller, NGINX Ingress Controller, or another supported controller. The controller and its configuration determine how the external load balancer is provisioned.
+
+### Step 4: Point the domain to the Ingress load balancer
+
+In the Route 53 hosted zone, create a DNS record for your application.
+
+For an AWS load balancer:
+- For the root domain, such as `example.com`, use an appropriate Route 53 **Alias** record when supported.
+- For a subdomain, such as `shop.example.com`, use an Alias record where supported, or a CNAME record pointing to the load balancer DNS name.
+- Do not create a CNAME record at the zone apex (root domain).
+
+The record should resolve to the load balancer created for the Ingress controller. Do not point the domain directly to a Pod IP because Pod IPs are internal and can change.
+
+### Step 5: Configure the host in ingress.yaml
+
+Example Ingress manifest:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: product-catalog-ingress
+  namespace: default
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: product-catalog
+                port:
+                  number: 8088
+```
+
+Explanation:
+- `apiVersion`: Kubernetes API version for Ingress resources.
+- `kind`: Declares that this resource is an Ingress.
+- `metadata.name`: Name of the Ingress resource.
+- `metadata.namespace`: Namespace where the Ingress is created.
+- `ingressClassName`: Selects the Ingress controller that should handle this resource. Use the class configured in your cluster.
+- `rules.host`: Domain name that users will access.
+- `paths`: Defines which URL paths should be routed.
+- `pathType: Prefix`: Matches the specified path and its subpaths.
+- `backend.service.name`: Kubernetes Service receiving the traffic.
+- `backend.service.port.number`: Port exposed by that Service.
+
+The Service name and port must match your actual Kubernetes Service. The example assumes a Service named `product-catalog` that exposes port `8088`.
+
+### Step 6: Configure HTTPS
+
+DNS alone does not provide HTTPS. Configure TLS on the Ingress, commonly using cert-manager with a certificate issuer or an AWS certificate and a compatible Ingress/load-balancer setup.
+
+A typical Ingress TLS section looks like this:
+
+```yaml
+spec:
+  tls:
+    - hosts:
+        - shop.example.com
+      secretName: product-catalog-tls
+```
+
+The referenced TLS Secret must exist in the same namespace as the Ingress. The exact certificate setup depends on your Ingress controller and certificate management approach.
+
+---
+
+## 2. CI/CD fundamentals
+
+### What is CI?
+
+CI stands for **Continuous Integration**.
+
+It automates checks whenever developers push code or open/update a pull request.
+
+Typical CI activities:
+1. Check out the source code.
+2. Install the required language/runtime.
+3. Run unit tests.
+4. Run static code analysis or linting.
+5. Build the application.
+6. Build a Docker image.
+7. Scan the image for vulnerabilities.
+8. Push the image to a container registry.
+9. Update the Kubernetes deployment manifest with the new image tag.
+
+The exact pipeline can vary. In a GitOps design, CI updates the desired image version in Git; Argo CD performs the deployment.
+
+### What is CD?
+
+CD can mean **Continuous Delivery** or **Continuous Deployment**.
+
+- **Continuous Delivery:** Changes are automatically prepared and validated, but production deployment may require approval.
+- **Continuous Deployment:** Validated changes are automatically deployed without a manual approval step.
+
+With Argo CD, the CD process usually works by watching Kubernetes manifests in Git and synchronizing the cluster to match those manifests.
+
+### CI and CD difference
+
+| CI | CD with GitOps |
+|---|---|
+| Validates code changes | Deploys the desired application state |
+| Runs tests and linting | Watches Kubernetes manifests in Git |
+| Builds the application | Synchronizes manifests with the cluster |
+| Builds and scans Docker images | Reconciles actual cluster state |
+| Pushes images to a registry | Applies the desired configuration |
+
+### Typical pipeline
+
+```text
+Developer
+   |
+   | Push code / Open Pull Request
+   v
+GitHub Repository
+   |
+   v
+GitHub Actions - CI
+   |
+   +--> Checkout source code
+   |
+   +--> Unit tests
+   |
+   +--> Static code analysis
+   |
+   +--> Build application
+   |
+   +--> Build Docker image
+   |
+   +--> Scan Docker image
+   |
+   +--> Push image to registry
+   |
+   +--> Update Kubernetes manifest in Git
+                         |
+                         v
+                  Git repository
+                         |
+                         v
+                      Argo CD
+                         |
+                         v
+                   Kubernetes
+```
+
+---
+
+## 3. GitHub Actions overview
+
+### What is GitHub Actions?
+
+GitHub Actions is a CI/CD automation platform integrated with GitHub. It runs workflows in response to repository events, such as pushes and pull requests.
+
+### Workflow directory
+
+GitHub Actions workflow files must be stored inside:
+
+```text
+.github/
+└── workflows/
+    └── ci.yaml
+```
+
+The workflow file contains instructions that tell GitHub Actions what jobs and steps to execute.
+
+### Important workflow terms
+
+| Term | Meaning |
+|---|---|
+| `name` | Name displayed for the workflow. |
+| `on` | Events that trigger the workflow. |
+| `push` | Runs when commits are pushed. |
+| `pull_request` | Runs when a pull request event occurs. |
+| `jobs` | Groups of work executed by the workflow. |
+| `runs-on` | Runner machine used for a job. |
+| `steps` | Individual tasks inside a job. |
+| `uses` | Runs a reusable Action. |
+| `run` | Executes shell commands. |
+| `needs` | Makes a job wait for another job to finish successfully. |
+| `secrets` | Stores sensitive values securely in GitHub. |
+
+### What does checkout do?
+
+```yaml
+- name: Checkout code
+  uses: actions/checkout@v4
+```
+
+`actions/checkout` downloads/checks out the repository contents into the GitHub Actions runner so later steps can build and test the code.
+
+### What is a GitHub Actions runner?
+
+A runner is the machine that executes workflow jobs.
+
+For example:
+
+```yaml
+runs-on: ubuntu-latest
+```
+
+This tells GitHub Actions to run the job on a GitHub-hosted Ubuntu runner.
+
+---
+
+## 4. Create the Product Catalog CI workflow
+
+Create this file:
+
+```text
+.github/workflows/ci.yaml
+```
+
+The following workflow:
+- Runs build, unit-test, and lint checks for pull requests targeting `main`.
+- Builds and pushes a Docker image after code is pushed to `main`.
+- Uses a unique GitHub run ID as the image tag.
+- Updates the Kubernetes Deployment manifest in Git.
+- Lets Argo CD detect the manifest change and deploy it.
+
+### GitHub repository secrets
+
+Before running the workflow, open:
+
+**GitHub repository → Settings → Secrets and variables → Actions → New repository secret**
+
+Create these secrets:
+
+| Secret | Value |
+|---|---|
+| `DOCKER_USERNAME` | Your Docker Hub username |
+| `DOCKER_TOKEN` | A Docker Hub access token |
+
+The workflow uses the built-in `GITHUB_TOKEN` to commit the manifest update. The workflow permissions below grant it repository content write access.
+
+### Complete ci.yaml
+
+```yaml
+name: product-catalog-ci
+
+# Run validation for pull requests targeting main.
+# Build and publish the Docker image only after code is pushed to main.
+# Ignore manifest-only commits to avoid starting another CI run
+# when this workflow updates the Kubernetes image tag.
+on:
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - "kubernetes/productcatalog/deploy.yaml"
+
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "kubernetes/productcatalog/deploy.yaml"
+
+# Allow the workflow to read the repository and update the manifest.
+permissions:
+  contents: write
+
+jobs:
+
+  # ------------------------------------------------------------
+  # JOB 1: BUILD AND UNIT TEST
+  # ------------------------------------------------------------
+  build:
+    name: Build and Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      # Download the repository source code into the runner.
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Install Go 1.22.
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      # Download dependencies and compile the Product Catalog service.
+      - name: Build
+        working-directory: src/product-catalog
+        run: |
+          go mod download
+          go build -o product-catalog-service main.go
+
+      # Run all Go unit tests in the service module.
+      - name: Unit Tests
+        working-directory: src/product-catalog
+        run: go test ./...
+
+  # ------------------------------------------------------------
+  # JOB 2: STATIC CODE ANALYSIS
+  # ------------------------------------------------------------
+  code-quality:
+    name: Static Code Analysis
+    runs-on: ubuntu-latest
+
+    steps:
+      # Download the repository source code into the runner.
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Run golangci-lint against the Product Catalog Go module.
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.55.2
+          working-directory: src/product-catalog
+
+  # ------------------------------------------------------------
+  # JOB 3: BUILD AND PUSH DOCKER IMAGE
+  # ------------------------------------------------------------
+  docker:
+    name: Build and Push Docker Image
+    runs-on: ubuntu-latest
+
+    # Run only after build/tests and code-quality checks succeed.
+    needs:
+      - build
+      - code-quality
+
+    # Do not publish images for pull requests.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    steps:
+      # Download the repository source code.
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Configure Docker Buildx for building container images.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Authenticate with Docker Hub using GitHub repository secrets.
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_TOKEN }}
+
+      # Build the Product Catalog Docker image and push it to Docker Hub.
+      # The GitHub run ID provides a unique image tag for this workflow run.
+      - name: Build and Push Image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/product-catalog
+          file: src/product-catalog/Dockerfile
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/product-catalog:${{ github.run_id }}
+
+  # ------------------------------------------------------------
+  # JOB 4: UPDATE KUBERNETES MANIFEST
+  # ------------------------------------------------------------
+  updatek8s:
+    name: Update Kubernetes Image Tag
+    runs-on: ubuntu-latest
+
+    # Update the manifest only after the Docker image is pushed.
+    needs: docker
+
+    steps:
+      # Check out the latest main branch using the workflow token.
+      - name: Checkout main branch
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Replace the image in the Product Catalog Deployment manifest.
+      - name: Update image tag
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          IMAGE_TAG: ${{ github.run_id }}
+        run: |
+          sed -i "s|image: .*|image: ${DOCKER_USERNAME}/product-catalog:${IMAGE_TAG}|" kubernetes/productcatalog/deploy.yaml
+
+      # Commit and push the updated manifest to main.
+      - name: Commit and push manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add kubernetes/productcatalog/deploy.yaml
+
+          if git diff --cached --quiet; then
+            echo "No manifest changes to commit."
+            exit 0
+          fi
+
+          git commit -m "[CI]: Update Product Catalog image tag"
+          git push origin HEAD:main
+```
+
+### Important workflow notes
+
+1. The `build` and `code-quality` jobs can run in parallel because neither depends on the other.
+2. The `docker` job waits for both jobs to succeed.
+3. The `updatek8s` job waits for the Docker image to be pushed.
+4. Pull requests run validation but do not publish Docker images.
+5. The workflow updates the manifest in Git. Argo CD is responsible for applying that change to Kubernetes.
+6. `paths-ignore` prevents manifest-only commits from starting another workflow run.
+7. The Docker image tag must match the tag written into the Deployment manifest.
+
+**Image scanning:** This example does not yet include a vulnerability-scanning step. Add a scanner such as Trivy before publishing or deploying the image if image scanning is required by your pipeline.
+
+**Lint version:** Ensure the selected golangci-lint version supports the Go version and lint configuration used by your project. Update the version if necessary.
+
+**Repository layout:** The paths in this example assume that `src/product-catalog` is a standalone Go module and that `main.go` is at that location. Adjust the build command if your source layout differs.
+
+---
+
+## 5. Test the GitHub Actions workflow
+
+### Step 1: Open your project directory
+
+```bash
+# Move to the repository directory.
+cd /e/devops-user-handson
+```
+
+### Step 2: Create a new branch
+
+```bash
+# Create a new branch and switch to it.
+git checkout -b githubcicheck
+```
+
+### Step 3: Make a small code change
+
+Make a harmless change to a comment or another safe part of:
+
+```text
+src/product-catalog/main.go
+```
+
+### Step 4: Check and commit your changes
+
+```bash
+# Check which files have changed.
+git status
+
+# Stage all changes.
+git add .
+
+# Commit the changes.
+git commit -m "chore: verify GitHub Actions workflow"
+```
+
+### Step 5: Push the branch to GitHub
+
+```bash
+# Push the new branch to the remote repository.
+git push -u origin githubcicheck
+```
+
+### Step 6: Create a pull request
+
+1. Open your GitHub repository.
+2. Select **Compare & pull request**.
+3. Set the base branch to `main`.
+4. Set the compare branch to `githubcicheck`.
+5. Create the pull request.
+6. Open the **Actions** tab.
+7. Check whether the build, unit-test, and code-quality jobs pass.
+
+After validation succeeds, merge the pull request into `main`.
+
+The push to `main` starts the Docker build/push and Kubernetes manifest update jobs.
+
+### Expected workflow
+
+```text
+Feature branch
+      |
+      v
+Pull Request to main
+      |
+      v
+Build + Unit Tests + Lint
+      |
+      v
+Pull Request checks pass
+      |
+      v
+Merge into main
+      |
+      v
+Build Docker image
+      |
+      v
+Push image to Docker Hub
+      |
+      v
+Update Kubernetes Deployment manifest
+      |
+      v
+Commit manifest change to Git
+      |
+      v
+Argo CD detects the change
+```
+
+---
+
+## 6. GitOps fundamentals
+
+### What is GitOps?
+
+GitOps is an approach to managing and deploying infrastructure and applications using Git as the source of truth.
+
+In GitOps:
+- Desired Kubernetes configuration is stored in a Git repository.
+- A GitOps controller continuously checks the repository.
+- The controller compares the desired state in Git with the actual state in Kubernetes.
+- If the states differ, the controller can synchronize the cluster to the desired state.
+
+### What is Argo CD?
+
+Argo CD is a declarative GitOps continuous delivery tool for Kubernetes.
+
+It monitors a Git repository containing Kubernetes manifests or Helm/Kustomize configuration and synchronizes the desired application state with a Kubernetes cluster.
+
+### GitOps workflow
+
+```text
+Developer
+    |
+    v
+GitHub Repository
+    |
+    v
+GitHub Actions (CI)
+    |
+    +--> Test and build application
+    |
+    +--> Build and push Docker image
+    |
+    +--> Update Kubernetes manifest
+    |
+    v
+Git repository (desired state)
+    |
+    v
+Argo CD
+    |
+    | Detects manifest changes
+    |
+    v
+Kubernetes Cluster
+    |
+    v
+Application Pods
+```
+
+### GitOps advantages
+
+**1. Git as the source of truth**
+
+The Git repository stores the desired application configuration. Changes can be reviewed and tracked through commits and pull requests.
+
+**2. Continuous monitoring**
+
+Argo CD monitors the configured Git repository and detects changes to the desired state.
+
+**3. Automatic synchronization**
+
+When automated sync is enabled, Argo CD can apply changes from Git to Kubernetes without a manual deployment command.
+
+**4. State reconciliation**
+
+Argo CD compares the desired state in Git with the live state in Kubernetes. It can correct supported differences when synchronization and self-healing are configured.
+
+**5. Auditability and rollback**
+
+Git history shows who changed the manifests and when. Reverting a Git change can restore an earlier desired configuration, subject to the deployment setup.
+
+### Other GitOps tools
+
+| Tool | Purpose |
+|---|---|
+| Argo CD | GitOps continuous delivery for Kubernetes |
+| Flux CD | GitOps toolkit for keeping Kubernetes clusters synchronized with Git |
+| Jenkins X | CI/CD platform with Kubernetes and GitOps-oriented workflows |
+
+---
+
+## 7. Install Argo CD
+
+Connect to the machine or environment from which you administer your Kubernetes cluster. Ensure `kubectl` is configured to access the intended cluster.
+
+### Step 1: Create the Argo CD namespace
+
+```bash
+# Create a dedicated namespace for Argo CD.
+kubectl create namespace argocd
+```
+
+### Step 2: Install Argo CD
+
+```bash
+# Install Argo CD components into the argocd namespace.
+kubectl apply -n argocd --server-side --force-conflicts \
+  -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+```
+
+This command downloads and applies the official Argo CD installation manifests.
+
+For production, consider pinning the installation manifest to a specific tested Argo CD release instead of tracking the moving `stable` URL.
+
+### Step 3: Check Argo CD Pods
+
+```bash
+# List Pods running in the argocd namespace.
+kubectl get pods -n argocd
+```
+
+Wait until the required Pods are ready.
+
+### Step 4: Check Argo CD Services
+
+```bash
+# List Services in the argocd namespace.
+kubectl get svc -n argocd
+```
+
+By default, `argocd-server` is commonly exposed as a ClusterIP Service, which is reachable only inside the cluster network.
+
+### Step 5: Expose Argo CD
+
+For a quick lab, you can use port forwarding:
+
+```bash
+# Forward local port 8080 to the Argo CD server Service.
+kubectl port-forward svc/argocd-server -n argocd 8080:443
+```
+
+Open:
+
+```text
+https://localhost:8080
+```
+
+For a longer-lived or production setup, expose Argo CD through a properly configured Ingress or load balancer with TLS, access controls, and network restrictions.
+
+**Avoid changing `argocd-server` to a public LoadBalancer without considering security, TLS, and access restrictions.**
+
+---
+
+## 8. Access the Argo CD dashboard safely
+
+### Step 1: Retrieve the initial admin password
+
+```bash
+# Read the initial admin password Secret.
+kubectl get secret argocd-initial-admin-secret \
+  -n argocd \
+  -o jsonpath="{.data.password}" | base64 --decode
+
+# Print a newline after the decoded password.
+echo
+```
+
+The initial username is:
+
+```text
+admin
+```
+
+Use the password returned by the command. Do not copy passwords into Git repositories, documentation, screenshots, or chat messages.
+
+### Step 2: Log in
+
+1. Open the Argo CD dashboard URL.
+2. Enter username `admin`.
+3. Enter the retrieved initial password.
+4. Change the initial password promptly.
+
+You can change the password using the Argo CD CLI after logging in:
+
+```bash
+# Change the password for the currently logged-in Argo CD user.
+argocd account update-password
+```
+
+### Important security action
+
+If an initial admin password has previously been shared, committed, or stored in an exposed document, treat it as compromised. Change it immediately. Base64 encoding is reversible and does not protect a password.
+
+---
+
+## 9. Create an Argo CD application
+
+An Argo CD Application tells Argo CD:
+- Which Git repository contains the desired configuration.
+- Which branch, tag, or commit to monitor.
+- Which directory contains Kubernetes manifests.
+- Which Kubernetes cluster and namespace should receive the resources.
+
+### Step 1: Open the Argo CD dashboard
+
+Log in to the Argo CD dashboard.
+
+### Step 2: Create a new application
+
+Select **New App** and provide values similar to these:
+
+| Field | Example value |
+|---|---|
+| Application Name | `product-catalog` |
+| Project | `default` |
+| Sync Policy | `Automatic` for an automated lab setup |
+| Repository URL | Your GitHub repository URL |
+| Revision | `main` |
+| Path | `kubernetes/productcatalog` |
+| Cluster | The intended Kubernetes cluster |
+| Namespace | `default` |
+
+Use your actual repository URL and target namespace.
+
+### Step 3: Configure synchronization
+
+For an automated lab setup:
+- Enable **Auto-Sync** so Argo CD applies changes found in Git.
+- Consider **Prune** to remove resources that are deleted from Git, but enable it only when you understand the impact.
+- Consider **Self Heal** to let Argo CD correct supported live changes that differ from Git.
+
+For production, review pruning, self-healing, sync windows, approvals, and resource ownership before enabling them.
+
+### Step 4: Create the application
+
+Create the application and inspect its status.
+
+Common Argo CD application states:
+
+| Status | Meaning |
+|---|---|
+| Synced | Live resources match the desired Git state. |
+| OutOfSync | Live resources differ from the desired Git state. |
+| Healthy | The application resources are reporting healthy status. |
+| Progressing | Resources are still being created or updated. |
+| Degraded | One or more resources are unhealthy. |
+
+---
+
+## 10. Verify deployments in Kubernetes
+
+After Argo CD synchronizes the new manifest, verify the Kubernetes resources.
+
+```bash
+# List Deployments in the current namespace.
+kubectl get deployments
+
+# List ReplicaSets in the current namespace.
+kubectl get replicasets
+
+# List Pods in the current namespace.
+kubectl get pods
+
+# Watch the Deployment rollout.
+kubectl rollout status deployment/<deployment-name>
+
+# Display the image currently configured in a Deployment.
+kubectl get deployment <deployment-name> \
+  -o jsonpath='{.spec.template.spec.containers[*].image}'
+
+# Print a newline after the image output.
+echo
+```
+
+To inspect a specific ReplicaSet:
+
+```bash
+# List ReplicaSets and identify the one created by the Deployment.
+kubectl get rs
+
+# Inspect a particular ReplicaSet.
+kubectl describe rs <replicaset-name>
+```
+
+To inspect a Deployment:
+
+```bash
+# Display detailed information about a Deployment.
+kubectl describe deployment <deployment-name>
+```
+
+Use the actual Deployment and ReplicaSet names returned by `kubectl get`. Do not edit a ReplicaSet manually to deploy a new image when Argo CD manages the application. Update the desired manifest in Git and let Argo CD synchronize it.
+
+---
+
+## 11. Complete CI and GitOps flow
+
+The overall process works as follows:
+
+1. A developer changes the Product Catalog source code.
+2. The developer pushes a branch and opens a pull request.
+3. GitHub Actions checks out the code.
+4. GitHub Actions runs unit tests and static code analysis.
+5. The pull request is merged into `main` after checks pass.
+6. GitHub Actions builds the Docker image.
+7. GitHub Actions pushes the image to Docker Hub with a unique tag.
+8. GitHub Actions updates the image tag in the Kubernetes Deployment manifest.
+9. The updated manifest is committed to Git.
+10. Argo CD detects the manifest change.
+11. Argo CD synchronizes the desired state with the Kubernetes cluster.
+12. Kubernetes performs the Deployment rollout and starts Pods using the new image.
+
+### CI vs GitOps CD
+
+```text
+                  CONTINUOUS INTEGRATION
+                  ----------------------
+Developer
+   |
+   v
+GitHub Pull Request
+   |
+   v
+Build + Unit Tests + Lint
+   |
+   v
+Merge to main
+   |
+   v
+Docker Build + Image Scan
+   |
+   v
+Push Image to Registry
+   |
+   v
+Update Kubernetes Manifest
+   |
+   v
+Commit Manifest to Git
+                  |
+                  v
+                  GITOPS CD
+                  ----------
+               Argo CD
+                  |
+                  v
+          Detect Git changes
+                  |
+                  v
+          Reconcile Kubernetes
+                  |
+                  v
+          Updated Application
+```
+
+---
+
+## 12. Important corrections and security practices
+
+### Correct terminology
+
+- **CI:** Continuous Integration.
+- **CD:** Continuous Delivery or Continuous Deployment.
+- **GitOps:** An operating model where Git stores the desired state and a controller reconciles the cluster to that state.
+- **Argo CD:** A GitOps continuous delivery controller for Kubernetes.
+- **Ingress:** A Kubernetes API resource that defines HTTP/HTTPS routing rules. It requires an Ingress controller to implement those rules.
+
+### Important security practices
+
+1. Never commit AWS access keys, Docker tokens, Kubernetes credentials, or Argo CD passwords to Git.
+2. Store CI credentials in GitHub Actions Secrets.
+3. Use least-privilege permissions for GitHub tokens and cloud IAM roles.
+4. Do not expose the Argo CD admin dashboard publicly without TLS and access controls.
+5. Rotate any credential that has been exposed.
+6. Scan Docker images for known vulnerabilities before deployment.
+7. Avoid manually editing live Kubernetes resources when Argo CD manages them. Change Git instead.
+8. Review manifest changes before merging them into the deployment branch.
+9. Use immutable image tags, such as commit SHAs or unique build IDs, instead of relying only on `latest`.
+10. Pin third-party GitHub Actions to reviewed versions or commit SHAs for stronger supply-chain security.
+
+### Useful commands summary
+
+```bash
+# Check the current Kubernetes context.
+kubectl config current-context
+
+# List all namespaces.
+kubectl get namespaces
+
+# List Pods in the Argo CD namespace.
+kubectl get pods -n argocd
+
+# List Argo CD Services.
+kubectl get svc -n argocd
+
+# Forward local port 8080 to the Argo CD server.
+kubectl port-forward svc/argocd-server -n argocd 8080:443
+
+# Retrieve the initial Argo CD admin password.
+kubectl get secret argocd-initial-admin-secret -n argocd \
+  -o jsonpath="{.data.password}" | base64 --decode
+echo
+
+# List application Deployments.
+kubectl get deployments -A
+
+# List ReplicaSets.
+kubectl get rs -A
+
+# List Ingress resources.
+kubectl get ingress -A
+
+# Inspect a Deployment.
+kubectl describe deployment <deployment-name> -n <namespace>
+
+# Check the rollout status.
+kubectl rollout status deployment/<deployment-name> -n <namespace>
+```
+
+---
+
+## Final understanding
+
+- **Route 53** maps your domain name to the external endpoint serving your application.
+- **Ingress** routes incoming HTTP/HTTPS traffic to Kubernetes Services.
+- **GitHub Actions** automates code validation, image building, and image publishing.
+- **Docker Hub** stores the built container images.
+- **Kubernetes manifests in Git** describe the desired deployment configuration.
+- **Argo CD** watches those manifests and synchronizes the Kubernetes cluster with the desired state.
+
+The key GitOps principle is: **make deployment changes in Git, and let Argo CD apply them to Kubernetes.**
+
 
 # Project Repository Links
 
