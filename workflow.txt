@@ -583,3 +583,207 @@ sudo vim /etc/hosts
 write your own dns record
     ip-address example.com
    
+# Route 53, buy domain, map that domain into ingress.yaml
+
+
+# CICD
+ci: runs around build process
+cd: runs around deployment process
+
+
+ci -> check out -> unit test -> Static code analysis -> Build -> Docker Image -> Scan DI -> push DI -> update k8s
+
+cd -> Argo CD -> deploy new image k8s
+
+- CICD run on every commit or every pull request
+
+
+GH Action:
+.GitHub/workflows
+- ci.yaml -> instructions
+  - code
+    actions -> checkout -> cloning
+ 
+
+
+
+name: product-catalog
+on:
+ pull:
+ push:
+
+jobs:
+ build:
+  run-on: ubuntu-latest
+ 
+  steps:
+   - checkout
+   - build
+   - unit tests
+ 
+ STA:
+  steps:
+   
+ 
+ Docker:
+  ----
+  ----
+  ----
+
+
+# Created CI.yaml for Product Catalog
+
+# CI for Product Catalog Service
+
+name: product-catalog-ci
+
+on: 
+    pull_request:
+        branches:
+        - main
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+
+        steps:
+        - name: checkout code
+          uses: actions/checkout@v4
+
+        - name: Setup Go 1.22
+          uses: actions/setup-go@v2
+          with:
+            go-version: 1.22
+        
+        - name: Build
+          run: |
+            cd src/product-catalog
+            go mod download
+            go build -o product-catalog-service main.go
+
+        - name: unit tests
+          run: |
+            cd src/product-catalog
+            go test ./...
+    
+    code-quality:
+        runs-on: ubuntu-latest
+
+        steps:
+        - name: checkout code
+          uses: actions/checkout@v4
+        
+        - name: Setup Go 1.22
+          uses: actions/setup-go@v2
+          with:
+           go-version: 1.22
+        
+        - name: Run golangci-lint
+          uses: golangci/golangci-lint-action@v6
+          with:
+            version: v1.55.2
+            run: golangci-lint run
+            working-directory: src/product-catalog
+
+    docker:
+        runs-on: ubuntu-latest
+
+        needs: build
+
+        steps:
+        - name: checkout code
+          uses: actions/checkout@v4
+
+        - name: Install Docker
+          uses: docker/setup-buildx-action@v1
+        
+        - name: Login to Docker
+          uses: docker/login-action@v3
+          with:
+            username: ${{ secrets.DOCKER_USERNAME }}
+            password: ${{ secrets.DOCKER_TOKEN }}
+
+        - name: Docker Push
+          uses: docker/build-push-action@v6
+          with:
+            context: src/product-catalog
+            file: src/product-catalog/Dockerfile
+            push: true
+            tags: ${{ secrets.DOCKER_USERNAME }}/product-catalog:${{github.run_id}}
+
+    
+    updatek8s:
+        runs-on: ubuntu-latest
+
+        needs: docker
+
+        steps:
+        - name: checkout code
+          uses: actions/checkout@v4
+          with:
+            token: ${{ secrets.GITHUB_TOKEN }}
+
+        - name: Update tag in kubernetes deployment manifest
+          run: | 
+               sed -i "s|image: .*|image: ${{ secrets.DOCKER_USERNAME }}/product-catalog:${{github.run_id}}|" kubernetes/productcatalog/deploy.yaml
+        
+        - name: Commit and push changes
+          run: |
+            git config --global user.email "aman@gmail.com"
+            git config --global user.name "Aman Kumar"
+            git add kubernetes/productcatalog/deploy.yaml
+            git commit -m "[CI]: Update product catalog image tag"
+            git push origin HEAD:main -f
+
+        
+
+- cd e/devops-user-handson
+- git checkout -b githubcicheck
+- make dummy change in product catalog/main.go
+- git add .
+- git status 
+- git commit -am "chore: verify GitHub action"
+- git push origin githubcicheck
+ 
+
+## Gitops Using Argo CD
+
+what is gitops, different tool, Argo CD
+
+Github ----> CI -----> k8s Manifest -----> CD -----> K8s cluster
+
+- using git as version control system, and depling on k8s
+
+Advantage:
+- contant monitering of VCS, automatic deploy
+- reconclation of state (source of truth)
+- continuous (sync)
+
+- connect to ec2 instance
+kubectl create namespace argocd
+kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+kubectl get pods -n argocd
+kubectl get svc -n argocd
+kubectl edit svc argocd-server -n argocd
+
+- change type ClusterIP to LoadBalancer
+kubectl get svc -n argocd
+- argocd terminal access link
+a82afa4770efa416e931e8dfeb89296c-847379499.us-west-2.elb.amazonaws.com
+
+- for loging creadantials
+kubectl get secrets -n argocd
+kubectl edit secret argocd-initial-admin-secret -n argocd
+
+will get password: aGEtVi1TOUxvc1pMc3BTbw==
+echo aGEtVi1TOUxvc1pMc3BTbw== | base64 --decode
+username: admin
+password: ha-V-S9LosZLspSo
+
+Lets check can argocd pickup new image and deploy to k8s cluster
+create application
+
+
+kubectl get deply
+kubectl get rs
+kubectl edit rs opentelemetry-demo-productcatalogservice-cbdd5c644
